@@ -178,6 +178,11 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
                     yahoo_note = f"yahoo agrees on the {ybars[-1].get('date')} close ({d:+.2f}%)"
                 else:
                     yahoo_note = f"yahoo close for {ybars[-1].get('date')} is {d:+.2f}% off tradingview's previous close"
+        if not yahoo_note and ybars and prev and ybars[-1].get("date") != session:
+            d = _pct(ybars[-1]["close"], prev)
+            if d is not None:
+                yahoo_note = (f"yahoo agrees on the {ybars[-1].get('date')} close ({d:+.2f}%)" if abs(d) <= TOLERANCE
+                              else f"yahoo close for {ybars[-1].get('date')} is {d:+.2f}% off the previous close")
         verified = bool(same_session and len(same_session) >= 2 and deviations and max(deviations) <= TOLERANCE)
 
         quotes[t] = {

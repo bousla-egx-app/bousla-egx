@@ -78,16 +78,17 @@ def market_all(search: str = "", sort: str = "market_cap", limit: int = 400, db:
     for r in rows:
         c = cache.get(r.ticker)
         deep = bool(c and c.bars)
+        ind = (c.indicators or {}) if c else {}
         price = c.price if deep else r.price
         chg = c.change_pct if deep else r.change_pct
         if q and q not in r.ticker.lower() and q not in r.name.lower():
             continue
         out.append({"ticker": r.ticker, "name": r.name, "price": price, "changePct": chg,
-                    "marketCap": (c.indicators or {}).get("marketCapTv") or r.market_cap,
+                    "marketCap": ind.get("marketCapTv") or r.market_cap,
                     "revenue": r.revenue, "deep": deep, "index": BY_TICKER[r.ticker]["index"] if r.ticker in BY_TICKER else None,
                     "sector": BY_TICKER[r.ticker]["sector"] if r.ticker in BY_TICKER else None,
                     "nameAr": BY_TICKER[r.ticker]["nameAr"] if r.ticker in BY_TICKER else None,
-                    "verified": bool(((c.indicators or {}).get("verification") or {}).get("verified")) if deep else None,
+                    "verified": bool((ind.get("verification") or {}).get("verified")) if deep else None,
                     "asOf": (c.last_bar_date if deep else r.as_of)})
     key = {"market_cap": lambda x: x["marketCap"] or 0, "change": lambda x: x["changePct"] or 0,
            "price": lambda x: x["price"] or 0, "ticker": lambda x: x["ticker"]}.get(sort, lambda x: x["marketCap"] or 0)
