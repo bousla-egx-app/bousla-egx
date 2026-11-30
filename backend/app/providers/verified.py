@@ -57,7 +57,9 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
 
     yahoo_errors = yahoo_errors or {}
     session = latest_session_date()
-    tv = TradingViewScanner().snapshot()
+    _tvc = TradingViewScanner()
+    tv = _tvc.snapshot()
+    tv_err = _tvc.last_error
     sa = StockAnalysis() if check_stockanalysis else None
 
     quotes: dict[str, dict] = {}
@@ -67,6 +69,25 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
     for t in tickers:
         ybars = [dict(b) for b in (yahoo_bars.get(t) or [])]
         tq = tv.get(t)
+        sa_q = None
+        if sa is not None:
+            try:
+                sa_q = sa.quote(t)
+            except Exception:  # noqa: BLE001
+                sa_q = None
+        tv_missing = tq is None
+        if tq is None and sa_q and sa_q.get("price"):
+            # TradingView unreachable from this host: StockAnalysis becomes the reference quote.
+            lastbar = {}
+            try:
+                hb = sa.history_json(t)
+                lastbar = hb[-1] if hb and hb[-1].get("date") == sa_q.get("date") else {}
+            except Exception:  # noqa: BLE001
+                lastbar = {}
+            tq = {"price": sa_q["price"], "changePct": sa_q.get("changePct"),
+                  "prevClose": round(sa_q["price"] - sa_q["change"], 4) if sa_q.get("change") is not None else None,
+                  "volume": lastbar.get("volume"), "open": lastbar.get("open"), "high": lastbar.get("high"), "low": lastbar.get("low"),
+                  "marketCap": None, "sector": "", "name": "", "ref": "stockanalysis"}
         sources: list[dict] = []
         notes: list[str] = []
         fixed_history_from = None
@@ -100,7 +121,7 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
             bars = ybars
 
         if tq and tq.get("price"):
-            sources.append({"name": "tradingview", "price": round(tq["price"], 3), "date": session})
+            sources.append({"name": tq.get("ref") or "tradingview", "price": round(tq["price"], 3), "date": session})
             # append the current session if the history stops earlier
             if not bars or bars[-1].get("date") != session:
                 bars = bars + [{
@@ -121,16 +142,10 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
                             "ok": yahoo_ok})
 
         # --- third opinion: StockAnalysis, same session --------------------
-        if sa is not None and sa_used < max_sa_checks:
-            try:
-                q = sa.quote(t)
-                sa_used += 1
-                if q and q.get("price"):
-                    sources.append({"name": "stockanalysis", "price": round(q["price"], 3), "date": q.get("date") or ""})
-                    if tq and q.get("date") and q["date"] != session:
-                        notes.append(f"stockanalysis session {q['date']} != expected {session}")
-            except Exception as e:  # noqa: BLE001
-                notes.append(f"stockanalysis quote failed: {e}")
+        if sa_q and sa_q.get("price") and not (tq and tq.get("ref") == "stockanalysis"):
+            sources.append({"name": "stockanalysis", "price": round(sa_q["price"], 3), "date": sa_q.get("date") or ""})
+            if sa_q.get("date") and sa_q["date"] != session:
+                notes.append(f"stockanalysis session {sa_q['date']} != expected {session}")
 
         # --- pick the price of record -------------------------------------
         price = prev = change = volume = None
@@ -193,5 +208,6 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
         "historyRebuilt": [t for t, q in quotes.items() if q["historyFrom"] == "stockanalysis"],
         "yahooErrors": {k: v for k, v in list(yahoo_errors.items())[:10]},
         "tvRows": len(tv),
+        "tvError": tv_err,
     }
     return {"quotes": quotes, "bars": bars_out, "report": report}

@@ -199,13 +199,14 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                 {s.verification && (
                   <div className="mt-3 rounded-lg border border-ink-600/50 bg-ink-900/50 p-2 text-[11px] leading-5 text-slate-400">
                     <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-200">
-                      <span className={s.verification.verified ? 'text-emerald-400' : 'text-amber-400'}>{s.verification.verified ? '✔ السعر متطابق بين المصادر' : '⚠ السعر من مصدر واحد أو فيه فرق'}</span>
+                      <span className={s.verification.verified ? 'text-emerald-400' : 'text-amber-400'}>{s.verification.verified ? '✔ السعر متطابق بين المصادر' : '⚠ السعر من مصدر مرجعي واحد (Yahoo متأخر جلسة)'}</span>
                     </div>
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                       {s.verification.sources.map((x) => (
                         <span key={x.name}>{x.name === 'tradingview' ? 'TradingView' : x.name === 'yahoo' ? 'Yahoo' : 'StockAnalysis'}: <b className="num text-slate-200">{fmt(x.price)}</b> <span className="num text-slate-500">{x.date}</span></span>
                       ))}
                     </div>
+                    {s.verification.yahooCheck && <div className="mt-1 text-slate-500">{s.verification.yahooCheck}</div>}
                     {s.verification.notes.length > 0 && <div className="mt-1 text-amber-300/80">{s.verification.notes.join(' · ')}</div>}
                   </div>
                 )}
