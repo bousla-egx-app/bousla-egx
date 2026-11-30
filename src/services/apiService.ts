@@ -12,6 +12,10 @@ export interface BackendHealth {
 }
 export interface BackendStock extends Stock { news?: NewsItem[] }
 export interface MacroPayload { benchmarks: Benchmark[]; events: MacroEvent[] }
+export interface SeriesPoint { date: string; value: number }
+export interface MarketSeries { points: SeriesPoint[]; changePct: number | null; coverage: number; label?: string }
+export interface CompareSeries { ticker: string; nameAr: string; sector: string; points: SeriesPoint[]; changePct: number }
+export interface ComparePayload { series: CompareSeries[]; market: MarketSeries | null; days: number }
 
 async function call<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const ctl = new AbortController();
@@ -31,11 +35,16 @@ async function call<T>(path: string, init?: RequestInit & { timeoutMs?: number }
 }
 
 export const api = {
-  health: () => call<BackendHealth>('/api/health', { timeoutMs: 3500 }),
-  stocks: () => call<BackendStock[]>('/api/stocks'),
-  overview: () => call<MarketOverview>('/api/market/overview', { timeoutMs: 6000 }),
+  // A sleeping free instance can take up to a minute to wake, so the first health check waits far longer
+  // than a normal one. Every later call is short: the instance is already awake by then.
+  health: (timeoutMs = 4000) => call<BackendHealth>('/api/health', { timeoutMs }),
+  stocks: () => call<BackendStock[]>('/api/stocks', { timeoutMs: 20000 }),
+  overview: () => call<MarketOverview>('/api/market/overview', { timeoutMs: 15000 }),
   stock: (ticker: string) => call<StockDetail>(`/api/stocks/${encodeURIComponent(ticker)}`, { timeoutMs: 8000 }),
-  macro: () => call<MacroPayload>('/api/macro'),
+  macro: () => call<MacroPayload>('/api/macro', { timeoutMs: 15000 }),
+  marketSeries: (days = 120) => call<MarketSeries>(`/api/market/series?days=${days}`, { timeoutMs: 15000 }),
+  compare: (tickers: string[], days = 252) =>
+    call<ComparePayload>(`/api/compare?tickers=${encodeURIComponent(tickers.join(','))}&days=${days}`, { timeoutMs: 20000 }),
   syncNow: () => call<Record<string, unknown>>('/api/sync/now', { method: 'POST', timeoutMs: 90000 }),
   analyze: (b: { ticker: string; title: string; rawText: string; source: string }) =>
     call<NewsItem & { analysis: { direction: string; keyMetric: string; valuationImpact: string; impact: number; mode?: string } }>('/api/disclosures/analyze', { method: 'POST', body: JSON.stringify(b), timeoutMs: 45000 }),

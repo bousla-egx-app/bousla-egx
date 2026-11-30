@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .db.models import FundamentalsRow, MacroNewsRow, MacroQuoteRow, MarketIndexRow, NewsRow, StockCache
 from .engine.technicals import summarize
-from .universe import UNIVERSE
+from .universe import BY_TICKER, UNIVERSE
 
 
 def news_dict(n: NewsRow) -> dict:
@@ -154,3 +154,76 @@ def macro_payload(db: Session) -> dict:
                        "summary": m.summary or m.title, "sectors": m.sectors, "tickers": m.tickers,
                        "scenarios": [], "source": m.source, "url": m.url, "origin": "live"})
     return {"benchmarks": bench, "events": events}
+
+
+# --- computed market index and multi-stock comparison -------------------------------
+# Yahoo publishes no history for the EGX 30 index, so the app builds its own equal-weighted
+# index from the real daily closes it already holds. It is labelled as computed everywhere it
+# appears: it is a real average of real prices, not the official index.
+
+def _closes_by_ticker(db: Session) -> dict[str, dict[str, float]]:
+    out: dict[str, dict[str, float]] = {}
+    for c in db.scalars(select(StockCache)):
+        if not c.bars:
+            continue
+        out[c.ticker] = {b["date"]: float(b["close"]) for b in c.bars if b.get("close")}
+    return out
+
+
+def _normalized(closes: dict[str, float], dates: list[str]) -> list[dict]:
+    """Close series rebased to 100 at the first date in the window, carrying the last price forward.
+    A stock that did not trade on the window's first day is seeded with its last close before it,
+    so every series starts on the same date and the chart lines stay comparable."""
+    series: list[dict] = []
+    last: float | None = None
+    base: float | None = None
+    earlier = [d for d in closes if dates and d < dates[0]]
+    if earlier:
+        last = closes[max(earlier)]
+    for d in dates:
+        v = closes.get(d)
+        if v is not None:
+            last = v
+        if last is None:
+            continue
+        if base is None:
+            base = last
+        series.append({"date": d, "value": round(last / base * 100, 2)})
+    return series
+
+
+def market_series(db: Session, days: int = 120) -> dict:
+    closes = _closes_by_ticker(db)
+    if not closes:
+        return {"points": [], "changePct": None, "coverage": 0}
+    all_dates = sorted({d for m in closes.values() for d in m})
+    dates = all_dates[-days:] if days > 0 else all_dates
+    per = {t: _normalized(m, dates) for t, m in closes.items()}
+    by_date: dict[str, list[float]] = {}
+    for t, ser in per.items():
+        for p in ser:
+            by_date.setdefault(p["date"], []).append(p["value"])
+    points = [{"date": d, "value": round(sum(v) / len(v), 2)} for d, v in sorted(by_date.items())]
+    change = round(points[-1]["value"] - points[0]["value"], 2) if len(points) > 1 else None
+    return {"points": points, "changePct": change, "coverage": len(closes),
+            "label": "مؤشر السوق المحسوب (متوسط متساوي الأوزان لأسهم الماسح)"}
+
+
+def compare(db: Session, tickers: list[str], days: int = 252) -> dict:
+    closes = _closes_by_ticker(db)
+    if not closes:
+        return {"series": [], "market": None}
+    all_dates = sorted({d for m in closes.values() for d in m})
+    dates = all_dates[-days:] if days > 0 else all_dates
+    series = []
+    for t in tickers:
+        m = closes.get(t)
+        u = BY_TICKER.get(t)
+        if not m or not u:
+            continue
+        pts = _normalized(m, dates)
+        if len(pts) < 2:
+            continue
+        series.append({"ticker": t, "nameAr": u["nameAr"], "sector": u["sector"], "points": pts,
+                       "changePct": round(pts[-1]["value"] - 100, 2)})
+    return {"series": series, "market": market_series(db, days), "days": days}

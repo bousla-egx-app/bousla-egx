@@ -5,7 +5,7 @@ import { signalColor } from '../engine/scoring';
 
 export function Card({ title, right, children, className = '' }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`card p-4 ${className}`}>
+    <section className={`card min-w-0 p-4 ${className}`}>
       {(title || right) && (
         <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-slate-100">{title}</h3>

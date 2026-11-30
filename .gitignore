@@ -4,3 +4,5 @@ dist-single
 .env
 shots.py
 shots*.png
+shots*.py
+live_shots.py

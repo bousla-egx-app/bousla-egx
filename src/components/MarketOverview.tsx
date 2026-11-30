@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Activity, ArrowDownRight, ArrowUpRight, Flame, Gauge, Globe2, Newspaper, TrendingUp } from 'lucide-react';
 import { useApp } from '../store';
 import { Badge, Card } from './ui';
+import MarketIndexChart from './MarketIndexChart';
 import { fmt, fmtPct, signClass } from '../utils/format';
 import type { Mover } from '../types';
 
@@ -18,7 +19,7 @@ const tileClass = (v: number) => {
 function Movers({ title, rows, icon, openStock }: { title: string; rows: Mover[]; icon: ReactNode; openStock: (t: string) => void }) {
   return (
     <Card title={<span className="flex items-center gap-1.5">{icon}{title}</span>} className="!p-3">
-      <table className="w-full">
+      <div className="tbl-wrap"><table className="w-full">
         <tbody>
           {rows.map((m) => (
             <tr key={m.ticker} className="cursor-pointer border-b border-ink-700/50 last:border-0 hover:bg-ink-700/40" onClick={() => openStock(m.ticker)}>
@@ -33,7 +34,7 @@ function Movers({ title, rows, icon, openStock }: { title: string; rows: Mover[]
           ))}
           {!rows.length && <tr><td className="py-3 text-center text-xs text-slate-500">لا توجد بيانات</td></tr>}
         </tbody>
-      </table>
+      </table></div>
     </Card>
   );
 }
@@ -71,6 +72,7 @@ export default function MarketOverview() {
 
   return (
     <div className="space-y-3">
+      <MarketIndexChart />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="card p-3">
           <div className="flex items-center justify-between text-xs text-slate-400"><span>مؤشر EGX 30</span><Gauge size={14} /></div>
@@ -148,7 +150,7 @@ export default function MarketOverview() {
           </ul>
         </Card>
         <Card title={<span className="flex items-center gap-1.5"><Globe2 size={16} /> أفضل 5 أسهم حسب التقييم الفني</span>}>
-          <table className="w-full">
+          <div className="tbl-wrap"><table className="w-full">
             <thead><tr className="border-b border-ink-600/60"><th>السهم</th><th>السعر</th><th>التغير</th><th>RSI</th><th>التقييم الفني</th></tr></thead>
             <tbody>
               {[...stocks].sort((x, y) => (y.technical?.score ?? 0) - (x.technical?.score ?? 0)).slice(0, 5).map((s) => (
@@ -161,7 +163,7 @@ export default function MarketOverview() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="mt-2 text-[10px] text-slate-500">آخر تحديث للسوق: <span className="num">{asOf ? new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '—'}</span> · أسعار متأخرة نحو 15 دقيقة</p>
         </Card>
       </div>

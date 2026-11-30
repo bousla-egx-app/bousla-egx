@@ -63,7 +63,15 @@ function reducer(s: State, a: Action): State {
   }
 }
 
-export interface BackendStatus { online: boolean; checking: boolean; syncing: boolean; lastUpdate: string | null; health: BackendHealth | null }
+export interface BackendStatus {
+  online: boolean;
+  checking: boolean;
+  syncing: boolean;
+  /** A free instance that is asleep takes up to a minute to wake; this is shown while we wait instead of "offline". */
+  waking: boolean;
+  lastUpdate: string | null;
+  health: BackendHealth | null;
+}
 
 export interface BuyInput { ticker: string; shares: number; price: number; thesis: string; target: number; stop: number }
 
@@ -111,7 +119,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [drawerTicker, openStock] = useState<string | null>(null);
   const [tradeDraft, setTradeDraft] = useState<TradeDraft | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [backend, setBackend] = useState<BackendStatus>({ online: false, checking: true, syncing: false, lastUpdate: null, health: null });
+  const [backend, setBackend] = useState<BackendStatus>({ online: false, checking: true, syncing: false, waking: false, lastUpdate: null, health: null });
+  const inflight = useRef(false);
+  const everOnline = useRef(false);
   const ref = useRef(state);
   ref.current = state;
   const lastSignals = useRef<Map<string, string>>(new Map());
@@ -268,14 +278,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return null;
   }, []);
 
-  /** Phase 2: pull stocks, news and macro from the FastAPI backend. Any failure means "offline": the last saved real data stays, with its date. */
+  /** Phase 2: pull stocks, news and macro from the FastAPI backend.
+   *  A failure never means "the data is gone": the last saved real data stays, with its date.
+   *  While the free host is still waking we say so and keep retrying, instead of claiming we are offline. */
   const refreshBackend = useCallback(async (): Promise<boolean> => {
+    if (inflight.current) return everOnline.current;
+    inflight.current = true;
     try {
-      const health = await api.health();
+      // The very first call may hit a sleeping instance; wait long enough for it to wake.
+      const health = await api.health(everOnline.current ? 8000 : 75000);
       const [remote, macro, overview] = await Promise.all([api.stocks(), api.macro(), api.overview().catch(() => null)]);
       const cur = ref.current;
       const stocks = remote.length ? mergeStocks(cur.stocks, remote) : cur.stocks;
-      // Live news from the backend replaces the Phase 1 sample headlines. Items the user typed locally are kept.
       const remoteNews = remote.flatMap((r) => r.news ?? []);
       const manualLocal = cur.news.filter((n) => n.source === 'إدخال يدوي');
       const seen = new Set(remoteNews.map((n) => n.id));
@@ -283,20 +297,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const manualMacro = cur.macro.filter((m) => m.origin === 'manual');
       const macroEvents = macro.events.length ? [...macro.events, ...manualMacro] : cur.macro;
       dispatch({ t: 'set', s: { stocks, news, macro: macroEvents, benchmarks: macro.benchmarks.length ? macro.benchmarks : cur.benchmarks, overview: overview ?? cur.overview, asOf: remote.length ? (health.lastPriceSync ?? health.lastSyncAt ?? new Date().toISOString()) : cur.asOf } });
-      if (remote.length) generateAlerts(stocks);
       const last = health.lastPriceSync ?? health.lastSyncAt;
-      setBackend((b) => ({ ...b, online: true, checking: false, health, lastUpdate: last }));
+      everOnline.current = true;
+      setBackend((b) => ({ ...b, online: true, checking: false, waking: false, health, lastUpdate: last }));
+      // Alerts read the fresh rows through ref.current, and a failure here must never look like a connection problem.
+      try { if (remote.length) generateAlerts(stocks); } catch (e) { console.warn('alert generation failed', e); }
       return true;
     } catch {
-      setBackend((b) => ({ ...b, online: false, checking: false }));
+      setBackend((b) => ({ ...b, online: false, checking: false, waking: true }));
       return false;
+    } finally {
+      inflight.current = false;
     }
   }, [generateAlerts]);
 
+  // Poll while online; retry quickly (5s) while the host is still waking or the phone just came back to the app.
   useEffect(() => {
-    void refreshBackend();
-    const id = window.setInterval(() => { void refreshBackend(); }, 60000);
-    return () => window.clearInterval(id);
+    let stopped = false;
+    let timer = 0;
+    const loop = async () => {
+      const ok = await refreshBackend();
+      if (stopped) return;
+      timer = window.setTimeout(loop, ok ? 60000 : 5000);
+    };
+    void loop();
+    const onWake = () => {
+      if (document.visibilityState !== 'visible') return;
+      window.clearTimeout(timer);
+      void loop();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+    window.addEventListener('focus', onWake);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('online', onWake);
+      window.removeEventListener('focus', onWake);
+    };
   }, [refreshBackend]);
 
   const syncNow = useCallback(async () => {

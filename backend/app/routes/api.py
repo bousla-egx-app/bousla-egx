@@ -53,6 +53,19 @@ def market_overview(db: Session = Depends(get_db)):
     return stocks_svc.market_overview(db)
 
 
+@router.get("/market/series")
+def market_series(days: int = 120, db: Session = Depends(get_db)):
+    """Computed equal-weighted market index built from the real daily closes we hold."""
+    return stocks_svc.market_series(db, max(5, min(days, 400)))
+
+
+@router.get("/compare")
+def compare(tickers: str = "", days: int = 252, db: Session = Depends(get_db)):
+    wanted = [t.strip().upper() for t in tickers.split(",") if t.strip()]
+    wanted = [t for t in wanted if t in BY_TICKER][:6]
+    return stocks_svc.compare(db, wanted, max(5, min(days, 400)))
+
+
 @router.get("/stocks")
 def stocks(index: str | None = None, sector: str | None = None, search: str | None = None, db: Session = Depends(get_db)):
     return stocks_svc.list_stocks(db, index, sector, search)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BookOpenCheck, Bookmark, Bot, Compass, Globe2, LayoutDashboard, Loader2, Radio, RefreshCw, RotateCcw, ScanSearch, Search, Settings2, ShieldCheck, SlidersHorizontal, WifiOff } from 'lucide-react';
+import { Bell, BookOpenCheck, Bookmark, Bot, Compass, GitCompare, Globe2, LayoutDashboard, Loader2, MoreHorizontal, Radio, RefreshCw, RotateCcw, ScanSearch, Search, Settings2, ShieldCheck, SlidersHorizontal, WifiOff, X } from 'lucide-react';
 import { useApp } from './store';
 import MarketOverview from './components/MarketOverview';
 import Scanner from './components/Scanner';
@@ -12,6 +12,7 @@ import ChatDrawer from './components/ChatDrawer';
 import SettingsModal from './components/SettingsModal';
 import StockPanel from './components/StockPanel';
 import CommandPalette from './components/CommandPalette';
+import Compare from './components/Compare';
 import { Disclaimer, Modal, TickerChip } from './components/ui';
 import { fmt, fmtPct, signClass } from './utils/format';
 
@@ -19,6 +20,7 @@ const TABS = [
   { id: 'overview', label: 'نظرة السوق', icon: LayoutDashboard },
   { id: 'scanner', label: 'ماسح الأسهم', icon: ScanSearch },
   { id: 'watchlist', label: 'قائمتي', icon: Bookmark },
+  { id: 'compare', label: 'المقارنة', icon: GitCompare },
   { id: 'macro', label: 'الأخبار العالمية', icon: Globe2 },
   { id: 'risk', label: 'حاسبة المخاطر', icon: ShieldCheck },
   { id: 'portfolio', label: 'المحفظة واليوميات', icon: BookOpenCheck },
@@ -68,6 +70,7 @@ export default function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [openNew, setOpenNew] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -81,60 +84,73 @@ export default function App() {
 
   return (
     <div className="min-h-screen pb-16">
-      <header className="sticky top-0 z-30 border-b border-ink-600/70 bg-ink-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Compass className="text-emerald-400" size={26} />
-            <div className="leading-tight">
-              <div className="text-lg font-extrabold">بوصلة السوق <span className="text-emerald-400">Pro</span></div>
-              <div className="text-[11px] text-slate-400">دعم قرار البورصة المصرية · {app.backend.online ? 'أسعار حقيقية متأخرة 15 دقيقة تقريبا' : app.asOf ? 'آخر بيانات محفوظة' : 'لا توجد بيانات بعد'}</div>
+      <header className="sticky top-0 z-30 border-b border-ink-600/70 bg-ink-950/95 backdrop-blur">
+        <div className="mx-auto max-w-[1500px] px-3 sm:px-4">
+          <div className="flex items-center gap-2 py-2">
+            <Compass className="shrink-0 text-emerald-400" size={22} />
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-[15px] font-extrabold sm:text-lg">بوصلة السوق <span className="text-emerald-400">Pro</span></div>
+              <div className="hidden truncate text-[11px] text-slate-400 sm:block">
+                {app.backend.online ? 'أسعار حقيقية متأخرة 15 دقيقة تقريبا' : app.backend.waking ? 'جارٍ تشغيل الخادم…' : app.asOf ? 'آخر بيانات محفوظة' : 'لا توجد بيانات بعد'}
+              </div>
             </div>
-          </div>
-          <div className="ms-auto flex flex-wrap items-center gap-2">
-            {egx && (
-              <span className="hidden items-center gap-1.5 rounded-lg border border-ink-600 bg-ink-800 px-2.5 py-1.5 text-xs md:inline-flex" title="مستوى مؤشر EGX 30 من Yahoo">
-                <b className="text-slate-200">EGX 30</b>
-                <span className="num text-slate-300">{fmt(egx.price, 0)}</span>
-                <span className={`num font-bold ${signClass(egx.changePct ?? 0)}`}>{egx.changePct == null ? '' : fmtPct(egx.changePct)}</span>
-              </span>
-            )}
-            {app.backend.online ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300" title={app.backend.health ? `أسهم حية ${app.backend.health.liveTickers} · محفوظة ${app.backend.health.cachedTickers} · بلا بيانات ${app.backend.health.unavailableTickers} · المصدر ${app.backend.health.provider}` : ''}>
-                <Radio size={13} /> متصل • آخر تحديث <span className="num">{fmtTime(app.backend.lastUpdate)}</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-300"><WifiOff size={13} /> {app.asOf ? <>غير متصل • آخر بيانات <span className="num">{fmtTime(app.asOf)}</span></> : 'غير متصل بالخادم'}</span>
-            )}
-            <button className="btn" onClick={() => setPalette(true)} title="بحث سريع (Ctrl+K)"><Search size={14} /><span className="hidden sm:inline">بحث</span><kbd className="hidden rounded border border-ink-600 px-1 text-[10px] text-slate-400 lg:inline">Ctrl K</kbd></button>
-            <button className="btn btn-primary" onClick={app.syncNow} disabled={!app.backend.online || app.backend.syncing} title={app.backend.online ? '' : 'الخادم غير متصل'}>
-              {app.backend.syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} تحديث السوق
-            </button>
-            <div className="relative">
-              <button className="btn" onClick={() => setBell(!bell)} aria-label="التنبيهات"><Bell size={14} />{app.alerts.length > 0 && <span className="num rounded-full bg-rose-600 px-1.5 text-[10px]">{app.alerts.length}</span>}</button>
-              {bell && (
-                <div className="card absolute end-0 top-11 z-50 max-h-96 w-80 overflow-y-auto p-2 shadow-2xl">
-                  <div className="mb-1 flex items-center justify-between px-1"><b className="text-sm">التنبيهات</b><button className="text-xs text-slate-400 hover:text-white" onClick={app.clearAlerts}>مسح الكل</button></div>
-                  {app.alerts.length === 0 && <p className="p-3 text-sm text-slate-400">لا توجد تنبيهات. تظهر هنا عند تغيّر إشارة سهم أو قفزة حجم أو وصول سهم في محفظتك أو قائمتك للهدف أو الوقف بعد كل تحديث للسوق.</p>}
-                  {app.alerts.map((a) => (
-                    <div key={a.id} className={`mb-1 rounded-lg border p-2 text-xs ${a.level === 'good' ? 'border-emerald-500/40 bg-emerald-500/10' : a.level === 'warn' ? 'border-amber-500/40 bg-amber-500/10' : 'border-rose-500/40 bg-rose-500/10'}`}>
-                      {a.text} {a.ticker && <TickerChip ticker={a.ticker} onClick={(t) => { app.openStock(t); setBell(false); }} />}
-                    </div>
-                  ))}
-                </div>
+            <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {egx && (
+                <span className="hidden items-center gap-1.5 rounded-lg border border-ink-600 bg-ink-800 px-2.5 py-1.5 text-xs md:inline-flex" title="مستوى مؤشر EGX 30 من Yahoo">
+                  <b className="text-slate-200">EGX 30</b>
+                  <span className="num text-slate-300">{fmt(egx.price, 0)}</span>
+                  <span className={`num font-bold ${signClass(egx.changePct ?? 0)}`}>{egx.changePct == null ? '' : fmtPct(egx.changePct)}</span>
+                </span>
               )}
+              <button
+                onClick={() => void app.refreshBackend()}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 py-1.5 text-xs font-semibold sm:gap-1.5 sm:px-2 ${app.backend.online ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300' : app.backend.waking ? 'border-sky-500/50 bg-sky-500/15 text-sky-300' : 'border-amber-500/50 bg-amber-500/15 text-amber-300'}`}
+                title={app.backend.online
+                  ? (app.backend.health ? `أسهم حية ${app.backend.health.liveTickers} · محفوظة ${app.backend.health.cachedTickers} · المصدر ${app.backend.health.provider}` : 'متصل بالخادم')
+                  : 'اضغط لإعادة المحاولة'}
+              >
+                {app.backend.online ? <Radio size={13} /> : app.backend.waking ? <Loader2 size={13} className="animate-spin" /> : <WifiOff size={13} />}
+                <span className="hidden sm:inline">
+                  {app.backend.online ? <>متصل • آخر تحديث <span className="num">{fmtTime(app.backend.lastUpdate)}</span></> : app.backend.waking ? 'جارٍ تشغيل الخادم…' : app.asOf ? <>غير متصل • آخر بيانات <span className="num">{fmtTime(app.asOf)}</span></> : 'غير متصل'}
+                </span>
+                <span className="num sm:hidden">{app.backend.online ? fmtTime(app.backend.lastUpdate) : app.asOf ? fmtTime(app.asOf) : ''}</span>
+              </button>
+              <button className="btn btn-icon !px-1.5 sm:!px-2" onClick={() => setPalette(true)} aria-label="بحث" title="بحث سريع (Ctrl+K)"><Search size={15} /><span className="hidden lg:inline">بحث</span></button>
+              <button className="btn btn-icon !px-1.5 sm:!px-3" onClick={app.syncNow} disabled={!app.backend.online || app.backend.syncing} aria-label="تحديث السوق" title={app.backend.online ? 'تحديث السوق من المصدر' : 'الخادم غير متصل'}>
+                {app.backend.syncing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}<span className="hidden lg:inline">تحديث</span>
+              </button>
+              <button className="btn btn-icon relative !px-1.5 sm:!px-2" onClick={() => setBell(true)} aria-label="التنبيهات" aria-expanded={bell}>
+                <Bell size={15} />
+                {app.alerts.length > 0 && <span className="num absolute -top-1.5 -end-1.5 min-w-[17px] rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-[17px] text-white ring-2 ring-ink-950">{app.alerts.length}</span>}
+              </button>
+              <div className="hidden items-center gap-1.5 sm:flex">
+                <button className="btn btn-icon" onClick={() => setChat(!chat)} aria-label="المساعد"><Bot size={15} /></button>
+                <button className="btn btn-icon" onClick={() => setSettings(true)} aria-label="الإعدادات"><Settings2 size={15} /></button>
+                <button className="btn btn-icon" onClick={() => setConfirmReset(true)} aria-label="مسح بياناتي" title="مسح بياناتي المحفوظة"><RotateCcw size={15} /></button>
+              </div>
+              <div className="relative sm:hidden">
+                <button className="btn btn-icon !px-1.5 sm:!px-2" onClick={() => setMore(!more)} aria-label="المزيد"><MoreHorizontal size={16} /></button>
+                {more && (
+                  <>
+                    <div className="fixed inset-0 z-[64]" onClick={() => setMore(false)} />
+                    <div className="absolute end-0 top-11 z-[70] w-44 rounded-xl border border-ink-600 bg-ink-900 p-1 shadow-2xl">
+                      <button className="menu-item" onClick={() => { setMore(false); setChat(true); }}><Bot size={14} /> المساعد</button>
+                      <button className="menu-item" onClick={() => { setMore(false); setSettings(true); }}><Settings2 size={14} /> الإعدادات</button>
+                      <button className="menu-item" onClick={() => { setMore(false); setConfirmReset(true); }}><RotateCcw size={14} /> مسح بياناتي</button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
-            <button className="btn btn-primary" onClick={() => setChat(!chat)}><Bot size={14} /><span className="hidden sm:inline">المساعد</span></button>
-            <button className="btn" onClick={() => setSettings(true)} aria-label="الإعدادات"><Settings2 size={14} /></button>
-            <button className="btn" onClick={() => setConfirmReset(true)} aria-label="مسح بياناتي" title="مسح بياناتي المحفوظة"><RotateCcw size={14} /></button>
           </div>
+          <nav className="flex gap-1 overflow-x-auto pb-2" aria-label="التبويبات">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <button key={id} onClick={() => setTab(id)} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === id ? 'bg-emerald-600/20 text-emerald-300 ring-1 ring-emerald-500/40' : 'text-slate-300 hover:bg-ink-700'}`}>
+                <Icon size={15} />{label}
+              </button>
+            ))}
+          </nav>
         </div>
-        <nav className="mx-auto flex max-w-[1500px] gap-1 overflow-x-auto px-4 pb-2" aria-label="التبويبات">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button key={id} onClick={() => setTab(id)} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === id ? 'bg-emerald-600/20 text-emerald-300 ring-1 ring-emerald-500/40' : 'text-slate-300 hover:bg-ink-700'}`}>
-              <Icon size={15} />{label}
-            </button>
-          ))}
-        </nav>
       </header>
 
       <TickerTape />
@@ -143,6 +159,7 @@ export default function App() {
         {tab === 'overview' && <MarketOverview />}
         {tab === 'scanner' && <Scanner />}
         {tab === 'watchlist' && <Watchlist />}
+        {tab === 'compare' && <Compare />}
         {tab === 'macro' && <MacroHub />}
         {tab === 'risk' && <RiskCalc onSend={() => { setOpenNew(true); setTab('portfolio'); }} />}
         {tab === 'portfolio' && <Portfolio openNew={openNew} clearOpenNew={() => setOpenNew(false)} />}
@@ -158,6 +175,36 @@ export default function App() {
         <p className="mb-4 text-sm text-slate-300">سيتم مسح كل تعديلاتك (الأخبار المضافة، المحفظة، اليوميات، قائمتي والتنبيهات) وتبدأ المحفظة فارغة. بيانات السوق تعود من الخادم تلقائيا. إعدادات مفتاح الـ API تبقى كما هي.</p>
         <div className="flex gap-2"><button className="btn btn-danger" onClick={() => { app.resetAll(); setConfirmReset(false); app.notify('تمت مسح بياناتي المحفوظة'); }}>نعم، أعد الضبط</button><button className="btn" onClick={() => setConfirmReset(false)}>إلغاء</button></div>
       </Modal>
+      {bell && (
+        <>
+          <div className="fixed inset-0 z-[64] bg-black/50 sm:hidden" onClick={() => setBell(false)} />
+          <div
+            className="sheet fixed inset-x-0 bottom-0 z-[70] flex max-h-[78vh] flex-col rounded-t-2xl sm:inset-x-auto sm:bottom-auto sm:top-[62px] sm:end-3 sm:max-h-[70vh] sm:w-96 sm:rounded-xl"
+            role="dialog"
+            aria-label="التنبيهات"
+          >
+            <div className="flex items-center justify-between border-b border-ink-600/60 px-3 py-2">
+              <b className="text-sm">التنبيهات {app.alerts.length > 0 && <span className="num text-slate-400">({app.alerts.length})</span>}</b>
+              <div className="flex items-center gap-2">
+                {app.alerts.length > 0 && <button className="text-xs text-slate-400 hover:text-white" onClick={app.clearAlerts}>مسح الكل</button>}
+                <button className="btn btn-icon" onClick={() => setBell(false)} aria-label="إغلاق"><X size={15} /></button>
+              </div>
+            </div>
+            <div className="overflow-y-auto p-2 pb-6 sm:pb-2">
+              {app.alerts.length === 0 && <p className="p-3 text-sm leading-6 text-slate-400">لا توجد تنبيهات بعد. تظهر هنا لما سهم في قائمتك أو محفظتك يوصل للسعر اللي حددته، أو لما تتغير إشارة سهم أو يحصل ارتفاع غير عادي في حجم التداول.</p>}
+              {app.alerts.map((a) => (
+                <div key={a.id} className={`mb-1 rounded-lg border p-2 text-xs ${a.level === 'good' ? 'border-emerald-500/40 bg-emerald-500/10' : a.level === 'warn' ? 'border-amber-500/40 bg-amber-500/10' : 'border-rose-500/40 bg-rose-500/10'}`}>
+                  <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
+                    <span className="num">{new Date(a.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
+                    {a.ticker && <TickerChip ticker={a.ticker} onClick={(t) => { app.openStock(t); setBell(false); }} />}
+                  </div>
+                  {a.text}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
       {app.toast && <div className="fixed bottom-4 end-4 z-[60] max-w-sm rounded-lg border border-emerald-500/40 bg-ink-800 px-4 py-2 text-sm shadow-xl" role="status">{app.toast}</div>}
     </div>
   );
