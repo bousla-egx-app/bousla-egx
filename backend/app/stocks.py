@@ -1,0 +1,144 @@
+"""Build frontend-shaped Stock / NewsItem / MacroEvent payloads from the DB."""
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .db.models import FundamentalsRow, MacroNewsRow, MacroQuoteRow, MarketIndexRow, NewsRow, StockCache
+from .engine.technicals import summarize
+from .universe import UNIVERSE
+
+
+def news_dict(n: NewsRow) -> dict:
+    return {"id": n.id, "ticker": n.ticker, "title": n.title, "date": n.date, "source": n.source, "kind": n.kind,
+            "impact": n.impact, "url": n.url, "origin": n.origin,
+            "points": {"direction": n.direction, "keyFigure": n.key_figure, "valuation": n.valuation},
+            "analysis": {"direction": n.direction, "keyMetric": n.key_figure, "valuationImpact": n.valuation}}
+
+
+def stock_dict(u: dict, c: StockCache, fund: dict | None = None) -> dict:
+    fund = fund or {}
+    ind = c.indicators or {}
+    price = c.price
+    rsi = ind.get("rsi") if ind.get("rsi") is not None else 50.0
+    ma20 = ind.get("ma20") or price
+    ma50 = ind.get("ma50") or ma20
+    support = ind.get("support") or price * 0.97
+    resistance = ind.get("resistance") or price * 1.03
+    atr = ind.get("atr14")
+    # Heuristic levels (support/resistance widened by ATR). They are not analyst targets.
+    target = round(max(resistance * 1.06, price + 2 * atr) if atr else max(resistance, price) * 1.06, 2)
+    stop = round(min(support * 0.985, price - 1.5 * atr) if atr else min(support * 0.985, price * 0.95), 2)
+
+    # Multiples computed against the live price from the published EPS / book value,
+    # so a stale Yahoo quote can never make P/E or P/B wrong.
+    eps = fund.get("eps")
+    book = fund.get("bookValue")
+    shares = fund.get("shares")
+    pe = fund.get("pe") if fund.get("pe") is not None else (round(price / eps, 2) if eps and eps > 0 and price else None)
+    pb = round(price / book, 2) if book and book > 0 and price else None
+    market_cap = fund.get("marketCap") if fund.get("marketCap") is not None else (round(shares * price) if shares else None)
+
+    return {
+        "ticker": u["ticker"], "nameAr": u["nameAr"], "index": u["index"], "sector": u["sector"],
+        "price": price, "prevClose": c.prev_close, "changePct": c.change_pct, "volume": c.volume,
+        "avgVolume20": ind.get("avgVolume20") or c.volume, "volumeSpikeRatio": ind.get("volumeSpikeRatio"),
+        "pe": pe, "pb": pb, "eps": eps, "dividendYield": fund.get("dividendYield"), "marketCap": market_cap,
+        # Yahoo has no ROE / debt / growth for EGX. Null, never invented.
+        "revenueGrowth": None, "debtToEquity": None, "roe": None,
+        "rsi": rsi, "ma20": ma20, "ma50": ma50, "ma100": ind.get("ma100"), "ma200": ind.get("ma200"),
+        "ema20": ind.get("ema20"), "support": support, "resistance": resistance,
+        "target": target, "stopLoss": stop,
+        "high52": ind.get("high52"), "low52": ind.get("low52"), "rangePos52": ind.get("rangePos52"),
+        "atr14": atr, "volatility20": ind.get("volatility20"),
+        "r1w": ind.get("r1w"), "r1m": ind.get("r1m"), "r3m": ind.get("r3m"), "r6m": ind.get("r6m"), "r1y": ind.get("r1y"),
+        "macd": ind.get("macd"), "bollinger": ind.get("bollinger"), "stochastic": ind.get("stochastic"),
+        "adx14": ind.get("adx14"), "williamsR": ind.get("williamsR"), "cci20": ind.get("cci20"),
+        "technical": summarize(ind, price),
+        "history": ind.get("history30") or [price],
+        "barCount": ind.get("barCount"),
+        "eventLabel": None, "eventDate": None,
+        "dataSource": "live" if not c.last_error else "cached",
+        "provider": c.source, "lastBarDate": c.last_bar_date,
+        "fetchedAt": c.fetched_at.isoformat() if c.fetched_at else None,
+        "fundamentalsSource": "yahoo (EPS/القيمة الدفترية)" if (eps is not None or book is not None) else "none",
+    }
+
+
+def list_stocks(db: Session, index: str | None = None, sector: str | None = None, search: str | None = None) -> list[dict]:
+    cache = {c.ticker: c for c in db.scalars(select(StockCache))}
+    funds = {f.ticker: f.data for f in db.scalars(select(FundamentalsRow))}
+    news: dict[str, list[dict]] = {}
+    for n in db.scalars(select(NewsRow).order_by(NewsRow.date.desc(), NewsRow.created_at.desc())):
+        news.setdefault(n.ticker, []).append(news_dict(n))
+    q = (search or "").strip().lower()
+    out = []
+    for u in UNIVERSE:
+        c = cache.get(u["ticker"])
+        if c is None or not c.bars:
+            continue
+        if index and u["index"].lower() != index.lower():
+            continue
+        if sector and u["sector"] != sector:
+            continue
+        if q and q not in u["ticker"].lower() and q not in u["nameAr"].lower():
+            continue
+        d = stock_dict(u, c, funds.get(u["ticker"]))
+        d["news"] = news.get(u["ticker"], [])[:10]
+        out.append(d)
+    return out
+
+
+def market_overview(db: Session) -> dict:
+    """Breadth, movers and sector heatmap computed from the same live records the tables use."""
+    stocks = list_stocks(db)
+    adv = sum(1 for s in stocks if s["changePct"] > 0.05)
+    dec = sum(1 for s in stocks if s["changePct"] < -0.05)
+    flat = len(stocks) - adv - dec
+    by_change = sorted(stocks, key=lambda s: s["changePct"], reverse=True)
+    movers = {
+        "gainers": [_mover(s) for s in by_change[:5]],
+        "losers": [_mover(s) for s in list(reversed(by_change))[:5]],
+        "active": [_mover(s) for s in sorted(stocks, key=lambda s: s["volume"] * s["price"], reverse=True)[:5]],
+    }
+    sectors: dict[str, list[dict]] = {}
+    for s in stocks:
+        sectors.setdefault(s["sector"], []).append(s)
+    sector_rows = []
+    for name, rows in sectors.items():
+        avg = sum(r["changePct"] for r in rows) / len(rows)
+        best = max(rows, key=lambda r: r["changePct"])
+        worst = min(rows, key=lambda r: r["changePct"])
+        sector_rows.append({"sector": name, "count": len(rows), "avgChangePct": round(avg, 2),
+                            "best": best["ticker"], "bestChangePct": best["changePct"],
+                            "worst": worst["ticker"], "worstChangePct": worst["changePct"],
+                            "avgRsi": round(sum(r["rsi"] for r in rows) / len(rows), 1),
+                            "turnover": round(sum(r["volume"] * r["price"] for r in rows))})
+    sector_rows.sort(key=lambda r: r["avgChangePct"], reverse=True)
+    indices = [{"key": i.key, "nameAr": i.name_ar, "price": i.price, "prevClose": i.prev_close,
+                "changePct": i.change_pct, "asOf": i.as_of} for i in db.scalars(select(MarketIndexRow))]
+    return {"indices": indices, "breadth": {"advancers": adv, "decliners": dec, "flat": flat, "total": len(stocks)},
+            "movers": movers, "sectors": sector_rows,
+            "equalWeightChangePct": round(sum(s["changePct"] for s in stocks) / len(stocks), 2) if stocks else None,
+            "totalTurnover": round(sum(s["volume"] * s["price"] for s in stocks)),
+            "coverage": len(stocks)}
+
+
+def _mover(s: dict) -> dict:
+    return {"ticker": s["ticker"], "nameAr": s["nameAr"], "price": s["price"], "changePct": s["changePct"],
+            "volume": s["volume"], "turnover": round(s["volume"] * s["price"]), "rsi": s["rsi"],
+            "signal": (s.get("technical") or {}).get("label")}
+
+
+def macro_payload(db: Session) -> dict:
+    bench = [{"key": q.key, "symbol": q.symbol, "nameAr": q.name_ar, "price": q.price, "changePct": q.change_pct,
+              "asOf": q.as_of, "fetchedAt": q.fetched_at.isoformat() if q.fetched_at else None}
+             for q in db.scalars(select(MacroQuoteRow))]
+    order = ["brent", "gold", "usdegp", "us10y", "sp500"]
+    bench.sort(key=lambda b: order.index(b["key"]) if b["key"] in order else 99)
+    events = []
+    for m in db.scalars(select(MacroNewsRow).order_by(MacroNewsRow.timestamp.desc()).limit(40)):
+        events.append({"id": m.id, "category": m.category, "title": m.title, "timestamp": m.timestamp, "direction": m.direction,
+                       "summary": m.summary or m.title, "sectors": m.sectors, "tickers": m.tickers,
+                       "scenarios": [], "source": m.source, "url": m.url, "origin": "live"})
+    return {"benchmarks": bench, "events": events}

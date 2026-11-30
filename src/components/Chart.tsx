@@ -1,0 +1,229 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Bar } from '../types';
+import { fmt, fmtInt, fmtPct } from '../utils/format';
+
+type Range = '1M' | '3M' | '6M' | '1Y';
+const RANGE_DAYS: Record<Range, number> = { '1M': 22, '3M': 66, '6M': 132, '1Y': 252 };
+const RANGE_LABEL: Record<Range, string> = { '1M': 'شهر', '3M': '3 شهور', '6M': '6 شهور', '1Y': 'سنة' };
+
+function smaSeries(closes: number[], period: number): (number | null)[] {
+  const out: (number | null)[] = [];
+  let sum = 0;
+  for (let i = 0; i < closes.length; i++) {
+    sum += closes[i];
+    if (i >= period) sum -= closes[i - period];
+    out.push(i >= period - 1 ? sum / period : null);
+  }
+  return out;
+}
+
+function bollingerSeries(closes: number[], period = 20, mult = 2) {
+  const mid = smaSeries(closes, period);
+  const upper: (number | null)[] = [];
+  const lower: (number | null)[] = [];
+  for (let i = 0; i < closes.length; i++) {
+    const m = mid[i];
+    if (m == null) { upper.push(null); lower.push(null); continue; }
+    let sq = 0;
+    for (let j = i - period + 1; j <= i; j++) sq += (closes[j] - m) ** 2;
+    const sd = Math.sqrt(sq / period);
+    upper.push(m + mult * sd);
+    lower.push(m - mult * sd);
+  }
+  return { mid, upper, lower };
+}
+
+const dayLabel = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+};
+
+export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; height?: number }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(320);
+  const [range, setRange] = useState<Range>('6M');
+  const [ma, setMa] = useState({ ma20: true, ma50: true, ma200: false });
+  const [bb, setBb] = useState(false);
+  const [hover, setHover] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? el.clientWidth;
+      if (width > 0) setW(width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const n = RANGE_DAYS[range];
+  const offset = Math.max(0, bars.length - n);
+  const data = useMemo(() => bars.slice(offset), [bars, offset]);
+  const closesAll = useMemo(() => bars.map((b) => b.close), [bars]);
+
+  const series = useMemo(() => {
+    const s20 = smaSeries(closesAll, 20).slice(offset);
+    const s50 = smaSeries(closesAll, 50).slice(offset);
+    const s200 = smaSeries(closesAll, 200).slice(offset);
+    const b = bollingerSeries(closesAll);
+    return { ma20: s20, ma50: s50, ma200: s200, bbUpper: b.upper.slice(offset), bbLower: b.lower.slice(offset) };
+  }, [closesAll, offset]);
+
+  const padL = 6, padR = 62, padT = 10;
+  const priceH = Math.max(120, height * 0.76);
+  const volH = Math.max(40, height * 0.16);
+  const innerW = Math.max(120, w - padL - padR);
+  const step = data.length ? innerW / data.length : innerW;
+
+  const vals: number[] = [];
+  for (const b of data) { vals.push(b.low, b.high); }
+  const addSeries = (arr: (number | null)[]) => arr.forEach((v) => { if (v != null) vals.push(v); });
+  if (ma.ma20) addSeries(series.ma20);
+  if (ma.ma50) addSeries(series.ma50);
+  if (ma.ma200) addSeries(series.ma200);
+  if (bb) { addSeries(series.bbUpper); addSeries(series.bbLower); }
+  const lo = vals.length ? Math.min(...vals) : 0;
+  const hi = vals.length ? Math.max(...vals) : 1;
+  const span = hi - lo || 1;
+  const y = (v: number) => padT + (1 - (v - lo) / span) * (priceH - padT);
+  const x = (i: number) => padL + (i + 0.5) * step;
+  const maxVol = Math.max(1, ...data.map((b) => b.volume));
+
+  const path = (arr: (number | null)[]) => {
+    let d = '';
+    let open = false;
+    arr.forEach((v, i) => {
+      if (v == null) { open = false; return; }
+      d += `${open ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+      open = true;
+    });
+    return d.trim();
+  };
+
+  const ticks = 5;
+  const gridVals = Array.from({ length: ticks }, (_, i) => lo + (span * i) / (ticks - 1));
+  const dateTicks = data.length ? [0, Math.floor(data.length * 0.25), Math.floor(data.length * 0.5), Math.floor(data.length * 0.75), data.length - 1] : [];
+  const last = data[data.length - 1];
+  const hoverBar = hover != null ? data[hover] : null;
+  const prevOfHover = hover != null && hover > 0 ? data[hover - 1] : null;
+
+  const onMove = (clientX: number) => {
+    const el = wrap.current;
+    if (!el || !data.length) return;
+    const rect = el.getBoundingClientRect();
+    const rel = clientX - rect.left - padL;
+    const idx = Math.max(0, Math.min(data.length - 1, Math.floor(rel / step)));
+    setHover(idx);
+  };
+
+  if (!bars.length) {
+    return <div className="grid h-40 place-items-center text-sm text-slate-400">لا يوجد تاريخ أسعار لهذا السهم بعد</div>;
+  }
+
+  return (
+    <div ref={wrap} className="relative w-full min-w-0 select-none overflow-hidden" dir="ltr" onMouseLeave={() => setHover(null)}>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5" dir="rtl">
+        <div className="flex overflow-hidden rounded-lg border border-ink-600">
+          {(Object.keys(RANGE_DAYS) as Range[]).map((r) => (
+            <button key={r} onClick={() => setRange(r)} className={`px-2.5 py-1 text-xs font-semibold ${range === r ? 'bg-emerald-600/30 text-emerald-200' : 'text-slate-300 hover:bg-ink-700'}`}>{RANGE_LABEL[r]}</button>
+          ))}
+        </div>
+        {([['ma20', 'MA 20', '#38bdf8'], ['ma50', 'MA 50', '#f59e0b'], ['ma200', 'MA 200', '#a78bfa']] as const).map(([k, label, color]) => (
+          <button key={k} onClick={() => setMa((m) => ({ ...m, [k]: !m[k] }))}
+            className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition ${ma[k] ? 'border-transparent text-ink-950' : 'border-ink-600 text-slate-400'}`}
+            style={ma[k] ? { background: color } : undefined}>{label}</button>
+        ))}
+        <button onClick={() => setBb(!bb)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${bb ? 'border-sky-400/60 bg-sky-500/20 text-sky-200' : 'border-ink-600 text-slate-400'}`}>Bollinger</button>
+        {last && <span className="ms-auto text-[11px] text-slate-500">آخر شمعة: <span className="num">{last.date}</span></span>}
+      </div>
+
+      <svg width={Math.max(240, w)} height={height} style={{ maxWidth: '100%', display: 'block' }} onMouseMove={(e) => onMove(e.clientX)} onTouchMove={(e) => onMove(e.touches[0].clientX)} role="img" aria-label="شارت الشموع اليابانية">
+        {gridVals.map((v) => (
+          <g key={v}>
+            <line x1={padL} x2={w - padR} y1={y(v)} y2={y(v)} stroke="#1b2742" strokeDasharray="3 4" />
+            <text x={w - padR + 6} y={y(v) + 3.5} fill="#7c8aa5" fontSize={10}>{fmt(v, 2)}</text>
+          </g>
+        ))}
+        {bb && (
+          <>
+            <path d={`${path(series.bbUpper)} L${x(data.length - 1)},${y(series.bbLower[series.bbLower.length - 1] ?? lo)} ${path([...series.bbLower].reverse()).replace('M', 'L')} Z`} fill="#0ea5e9" opacity={0.06} />
+            <path d={path(series.bbUpper)} fill="none" stroke="#38bdf8" strokeWidth={1} strokeDasharray="4 3" opacity={0.7} />
+            <path d={path(series.bbLower)} fill="none" stroke="#38bdf8" strokeWidth={1} strokeDasharray="4 3" opacity={0.7} />
+          </>
+        )}
+        {data.map((b, i) => {
+          const up = b.close >= b.open;
+          const color = up ? '#10b981' : '#f43f5e';
+          const bodyTop = y(Math.max(b.open, b.close));
+          const bodyBottom = y(Math.min(b.open, b.close));
+          const bw = Math.max(1.2, Math.min(14, step * 0.62));
+          return (
+            <g key={b.date}>
+              <line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)} stroke={color} strokeWidth={1} />
+              <rect x={x(i) - bw / 2} y={bodyTop} width={bw} height={Math.max(1, bodyBottom - bodyTop)} fill={color} rx={0.5} />
+            </g>
+          );
+        })}
+        {ma.ma20 && <path d={path(series.ma20)} fill="none" stroke="#38bdf8" strokeWidth={1.4} />}
+        {ma.ma50 && <path d={path(series.ma50)} fill="none" stroke="#f59e0b" strokeWidth={1.4} />}
+        {ma.ma200 && <path d={path(series.ma200)} fill="none" stroke="#a78bfa" strokeWidth={1.4} />}
+
+        {data.map((b, i) => (
+          <rect key={`v${b.date}`} x={x(i) - Math.max(1, Math.min(12, step * 0.55)) / 2} y={priceH + 8 + (1 - b.volume / maxVol) * volH}
+            width={Math.max(1, Math.min(12, step * 0.55))} height={Math.max(0.5, (b.volume / maxVol) * volH)}
+            fill={b.close >= b.open ? '#10b98155' : '#f43f5e55'} />
+        ))}
+        <line x1={padL} x2={w - padR} y1={priceH + 6} y2={priceH + 6} stroke="#1b2742" />
+
+        {last && (
+          <g>
+            <line x1={padL} x2={w - padR} y1={y(last.close)} y2={y(last.close)} stroke="#34d399" strokeDasharray="2 3" opacity={0.55} />
+            <rect x={w - padR + 2} y={y(last.close) - 8} width={padR - 4} height={16} rx={3} fill="#059669" />
+            <text x={w - padR + 6} y={y(last.close) + 4} fill="#ecfdf5" fontSize={10} fontWeight={700}>{fmt(last.close, 2)}</text>
+          </g>
+        )}
+
+        {dateTicks.map((i) => (
+          <text key={`d${i}`} x={x(i)} y={height - 6} fill="#7c8aa5" fontSize={10} textAnchor="middle">{dayLabel(data[i].date)}</text>
+        ))}
+
+        {hover != null && hoverBar && (
+          <g pointerEvents="none">
+            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={priceH + 8 + volH} stroke="#94a3b8" strokeDasharray="3 3" opacity={0.6} />
+            <line x1={padL} x2={w - padR} y1={y(hoverBar.close)} y2={y(hoverBar.close)} stroke="#94a3b8" strokeDasharray="3 3" opacity={0.4} />
+            <circle cx={x(hover)} cy={y(hoverBar.close)} r={3} fill="#e2e8f0" />
+          </g>
+        )}
+      </svg>
+
+      {hoverBar && (
+        <div className="pointer-events-none absolute top-10 z-10 min-w-[150px] rounded-lg border border-ink-600 bg-ink-950/95 p-2 text-[11px] shadow-xl" dir="rtl"
+          style={{ left: Math.min(w - 170, Math.max(0, x(hover ?? 0) - 80)), top: 44 }}>
+          <div className="mb-1 font-bold text-slate-200">{hoverBar.date}</div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-slate-300">
+            <span>افتتاح <b className="num text-slate-100">{fmt(hoverBar.open)}</b></span>
+            <span>إغلاق <b className="num text-slate-100">{fmt(hoverBar.close)}</b></span>
+            <span>أعلى <b className="num text-emerald-300">{fmt(hoverBar.high)}</b></span>
+            <span>أدنى <b className="num text-rose-300">{fmt(hoverBar.low)}</b></span>
+            <span className="col-span-2">التغير <b className={`num ${hoverBar.close >= hoverBar.open ? 'text-emerald-300' : 'text-rose-300'}`}>{prevOfHover ? fmtPct((hoverBar.close / prevOfHover.close - 1) * 100) : '—'}</b></span>
+            <span className="col-span-2">الحجم <b className="num text-slate-100">{fmtInt(hoverBar.volume)}</b></span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Sparkline({ values, up, width = 84, height = 26 }: { values: number[]; up: boolean; width?: number; height?: number }) {
+  if (values.length < 2) return null;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const span = hi - lo || 1;
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * width},${height - ((v - lo) / span) * (height - 2) - 1}`).join(' ');
+  return (
+    <svg width={width} height={height} style={{ direction: 'ltr' }} aria-hidden="true">
+      <polyline points={pts} fill="none" stroke={up ? '#34d399' : '#fb7185'} strokeWidth={1.4} strokeLinejoin="round" />
+    </svg>
+  );
+}

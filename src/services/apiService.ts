@@ -1,0 +1,54 @@
+import type { Benchmark, MacroEvent, MarketOverview, NewsItem, Stock, StockDetail } from '../types';
+
+/** Phase 2: client for the FastAPI backend (backend/). Every call has a timeout and throws on failure; callers fall back to local data. */
+const env = import.meta.env as Record<string, string | undefined>;
+// Same origin when the backend serves the app (hosted link). Local dev servers (5173 / 4173) talk to the backend on :8000.
+const devPort = typeof window !== 'undefined' && ['5173', '4173'].includes(window.location.port);
+export const API_BASE = (env.VITE_API_BASE_URL ?? (devPort ? 'http://localhost:8000' : '')).replace(/\/$/, '');
+
+export interface BackendHealth {
+  status: string; provider: string; lastPriceSync: string | null; lastNewsSync: string | null; lastSyncAt: string | null;
+  syncStatus: string; liveTickers: number; cachedTickers: number; unavailableTickers: number; totalTickers: number; llmEnabled: boolean;
+}
+export interface BackendStock extends Stock { news?: NewsItem[] }
+export interface MacroPayload { benchmarks: Benchmark[]; events: MacroEvent[] }
+
+async function call<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const ctl = new AbortController();
+  const timer = window.setTimeout(() => ctl.abort(), init?.timeoutMs ?? 6000);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, { ...init, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const err = new Error(`HTTP ${res.status}`) as Error & { status?: number; body?: unknown };
+      err.status = res.status; err.body = body;
+      throw err;
+    }
+    return (await res.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export const api = {
+  health: () => call<BackendHealth>('/api/health', { timeoutMs: 3500 }),
+  stocks: () => call<BackendStock[]>('/api/stocks'),
+  overview: () => call<MarketOverview>('/api/market/overview', { timeoutMs: 6000 }),
+  stock: (ticker: string) => call<StockDetail>(`/api/stocks/${encodeURIComponent(ticker)}`, { timeoutMs: 8000 }),
+  macro: () => call<MacroPayload>('/api/macro'),
+  syncNow: () => call<Record<string, unknown>>('/api/sync/now', { method: 'POST', timeoutMs: 90000 }),
+  analyze: (b: { ticker: string; title: string; rawText: string; source: string }) =>
+    call<NewsItem & { analysis: { direction: string; keyMetric: string; valuationImpact: string; impact: number; mode?: string } }>('/api/disclosures/analyze', { method: 'POST', body: JSON.stringify(b), timeoutMs: 45000 }),
+  chat: (message: string, contextSnapshot: unknown) =>
+    call<{ mode: 'llm' | 'local'; reply: string | null; reason?: string }>('/api/chat', { method: 'POST', body: JSON.stringify({ message, contextSnapshot }), timeoutMs: 45000 }),
+};
+
+/** Backend stocks are the only source of market data. Tickers the backend has no real data for are simply absent. */
+export function mergeStocks(local: Stock[], remote: BackendStock[]): Stock[] {
+  void local;
+  return remote.map((r) => {
+    const { news: _news, ...rest } = r;
+    void _news;
+    return rest as Stock;
+  });
+}
