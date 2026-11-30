@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bar } from '../types';
 import { fmt, fmtInt, fmtPct } from '../utils/format';
+import { computeFib } from '../engine/fibonacci';
 
 type Range = '1M' | '3M' | '6M' | '1Y';
 const RANGE_DAYS: Record<Range, number> = { '1M': 22, '3M': 66, '6M': 132, '1Y': 252 };
@@ -44,6 +45,7 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
   const [range, setRange] = useState<Range>('6M');
   const [ma, setMa] = useState({ ma20: true, ma50: true, ma200: false });
   const [bb, setBb] = useState(false);
+  const [fibOn, setFibOn] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
@@ -70,6 +72,7 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
     return { ma20: s20, ma50: s50, ma200: s200, bbUpper: b.upper.slice(offset), bbLower: b.lower.slice(offset) };
   }, [closesAll, offset]);
 
+  const fib = useMemo(() => (fibOn ? computeFib(data, data.length) : null), [fibOn, data]);
   const padL = 6, padR = 62, padT = 10;
   const priceH = Math.max(120, height * 0.76);
   const volH = Math.max(40, height * 0.16);
@@ -134,6 +137,7 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
             className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition ${ma[k] ? 'border-transparent text-ink-950' : 'border-ink-600 text-slate-400'}`}
             style={ma[k] ? { background: color } : undefined}>{label}</button>
         ))}
+        <button onClick={() => setFibOn(!fibOn)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${fibOn ? 'border-amber-400/60 bg-amber-500/20 text-amber-200' : 'border-ink-600 text-slate-400'}`}>فيبوناتشي</button>
         <button onClick={() => setBb(!bb)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${bb ? 'border-sky-400/60 bg-sky-500/20 text-sky-200' : 'border-ink-600 text-slate-400'}`}>Bollinger</button>
         {last && <span className="ms-auto text-[11px] text-slate-500">آخر شمعة: <span className="num">{last.date}</span></span>}
       </div>
@@ -152,6 +156,16 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
             <path d={path(series.bbLower)} fill="none" stroke="#38bdf8" strokeWidth={1} strokeDasharray="4 3" opacity={0.7} />
           </>
         )}
+        {fib && fib.levels.filter((l) => l.price >= lo && l.price <= hi).map((l) => {
+          const golden = l.ratio === 0.382 || l.ratio === 0.5 || l.ratio === 0.618;
+          const col = l.kind === 'ext' ? '#a78bfa' : golden ? '#fbbf24' : '#94a3b8';
+          return (
+            <g key={`fib${l.kind}${l.ratio}`} pointerEvents="none">
+              <line x1={padL} x2={w - padR} y1={y(l.price)} y2={y(l.price)} stroke={col} strokeWidth={golden ? 1.2 : 0.9} strokeDasharray={golden ? '6 3' : '2 4'} opacity={0.85} />
+              <text x={padL + 3} y={y(l.price) - 3} fill={col} fontSize={9.5} fontWeight={600}>{l.label} · {fmt(l.price, 2)}</text>
+            </g>
+          );
+        })}
         {data.map((b, i) => {
           const up = b.close >= b.open;
           const color = up ? '#10b981' : '#f43f5e';

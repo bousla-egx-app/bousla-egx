@@ -4,6 +4,7 @@ import { useApp } from '../store';
 import { api, type ComparePayload } from '../services/apiService';
 import { Badge, Card, Field, Modal, NumInput, ScoreBar, SignalBadge } from './ui';
 import CandleChart from './Chart';
+import FibCard from './FibCard';
 import { TechnicalGauge, TechnicalTables } from './Technicals';
 import { MultiLine } from './Compare';
 import { fmt, fmtInt, fmtPct, signClass } from '../utils/format';
@@ -299,6 +300,9 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
             <Card title="الملخص الفني" className="lg:col-span-1">
               {s.technical ? <TechnicalGauge t={s.technical} /> : <p className="text-sm text-slate-400">لا توجد بيانات كافية.</p>}
               <p className="mt-2 text-[11px] leading-5 text-slate-500">قراءة آلية للمؤشرات والمتوسطات، مثل مقياس TradingView. ليست توصية.</p>
+            </Card>
+            <Card title="فيبوناتشي وتأثيره" className="lg:col-span-3">
+              <FibCard bars={detail?.bars ?? []} />
             </Card>
             <Card title="تفاصيل المؤشرات" className="lg:col-span-2">
               {s.technical ? <TechnicalTables t={s.technical} /> : <p className="text-sm text-slate-400">لا توجد بيانات كافية.</p>}

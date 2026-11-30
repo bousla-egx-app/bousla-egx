@@ -75,6 +75,14 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
                 sa_q = sa.quote(t)
             except Exception:  # noqa: BLE001
                 sa_q = None
+        sa_stale_fix = False
+        if sa_q and sa_q.get("price") and ybars and sa_q.get("date") and ybars[-1].get("date") and ybars[-1]["date"] < sa_q["date"]:
+            # StockAnalysis stamps today's date on yesterday's price until it updates: if it equals Yahoo's last close,
+            # it is that session's price, not the newer one.
+            dd = _pct(sa_q["price"], ybars[-1].get("close"))
+            if dd is not None and abs(dd) < 0.02:
+                sa_q = {**sa_q, "date": ybars[-1]["date"]}
+                sa_stale_fix = True
         tv_missing = tq is None
         if tq is None and sa_q and sa_q.get("price"):
             # TradingView unreachable from this host: StockAnalysis becomes the reference quote.
@@ -91,6 +99,11 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
         sources: list[dict] = []
         notes: list[str] = []
         fixed_history_from = None
+        tq_date = session
+        if tq and tq.get("ref") == "stockanalysis" and sa_q and sa_q.get("date"):
+            tq_date = sa_q["date"]
+        if sa_stale_fix:
+            notes.append(f"stockanalysis still shows the {sa_q['date']} close; the {session} close is not available from hosted sources yet")
 
         # --- is Yahoo's series usable? -------------------------------------
         yahoo_ok = bool(ybars)
@@ -121,11 +134,11 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
             bars = ybars
 
         if tq and tq.get("price"):
-            sources.append({"name": tq.get("ref") or "tradingview", "price": round(tq["price"], 3), "date": session})
+            sources.append({"name": tq.get("ref") or "tradingview", "price": round(tq["price"], 3), "date": tq_date})
             # append the current session if the history stops earlier
-            if not bars or bars[-1].get("date") != session:
+            if not bars or bars[-1].get("date") != tq_date:
                 bars = bars + [{
-                    "date": session,
+                    "date": tq_date,
                     "open": tq.get("open") or tq["price"],
                     "high": tq.get("high") or tq["price"],
                     "low": tq.get("low") or tq["price"],
@@ -195,6 +208,8 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
             "sector": tq.get("sector") if tq else "",
             "name": tq.get("name") if tq else "",
             "sessionDate": session,
+            "priceDate": tq_date,
+            "stale": tq_date != session,
             "sources": sources,
             "verified": verified,
             "maxDeviation": round(max(deviations), 3) if deviations else None,
@@ -212,6 +227,7 @@ def reconcile(tickers: list[str], yahoo_bars: dict[str, list[dict]], yahoo_error
         "unverified": len(quotes) - verified_count,
         "historyRebuilt": [t for t, q in quotes.items() if q["historyFrom"] == "stockanalysis"],
         "yahooErrors": {k: v for k, v in list(yahoo_errors.items())[:10]},
+        "stale": sum(1 for q in quotes.values() if q.get("stale")),
         "tvRows": len(tv),
         "tvError": tv_err,
     }
