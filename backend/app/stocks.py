@@ -239,3 +239,40 @@ def compare(db: Session, tickers: list[str], days: int = 252) -> dict:
         series.append({"ticker": t, "nameAr": u["nameAr"], "sector": u["sector"], "points": pts,
                        "changePct": round(pts[-1]["value"] - 100, 2)})
     return {"series": series, "market": market_series(db, days), "days": days}
+
+
+def correlation(db: Session, tickers: list[str], days: int = 126) -> dict:
+    """Pearson correlation of daily returns over the last `days` sessions, from real stored closes.
+
+    A pair only counts dates both stocks traded; pairs with fewer than 20 shared returns come back as null."""
+    closes = _closes_by_ticker(db)
+    names = [t for t in tickers if t in closes and t in BY_TICKER]
+    all_dates = sorted({d for t in names for d in closes[t]})[-(days + 1):]
+    rets: dict[str, dict[str, float]] = {}
+    for t in names:
+        m, prev, out = closes[t], None, {}
+        for d in all_dates:
+            c = m.get(d)
+            if c is None:
+                continue
+            if prev:
+                out[d] = c / prev - 1
+            prev = c
+        rets[t] = out
+
+    def pearson(a: dict[str, float], b: dict[str, float]):
+        ds = sorted(set(a) & set(b))
+        n = len(ds)
+        if n < 20:
+            return None
+        xs, ys = [a[d] for d in ds], [b[d] for d in ds]
+        mx, my = sum(xs) / n, sum(ys) / n
+        sxx = sum((x - mx) ** 2 for x in xs)
+        syy = sum((y - my) ** 2 for y in ys)
+        if sxx <= 0 or syy <= 0:
+            return None
+        return round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sxx * syy) ** 0.5, 3)
+
+    matrix = [[1.0 if i == j else pearson(rets[a], rets[b]) for j, b in enumerate(names)] for i, a in enumerate(names)]
+    return {"tickers": names, "names": [BY_TICKER[t]["nameAr"] for t in names], "matrix": matrix,
+            "days": days, "from": all_dates[0] if all_dates else None, "to": all_dates[-1] if all_dates else None}

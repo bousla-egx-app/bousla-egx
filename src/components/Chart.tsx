@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bar } from '../types';
 import { fmt, fmtInt, fmtPct } from '../utils/format';
 import { computeFib } from '../engine/fibonacci';
-import { heikinAshi, macdSeries, resample, rsiSeries, supportResistance, type Tf } from '../engine/ta';
+import { adxSeries, ichimoku, stochSeries, heikinAshi, macdSeries, resample, rsiSeries, supportResistance, type Tf } from '../engine/ta';
 import { detectPatterns } from '../engine/patterns';
 
 type Range = '1M' | '3M' | '6M' | '1Y';
@@ -53,10 +53,13 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
   const [ha, setHa] = useState(false);
   const [sr, setSr] = useState(false);
   const [pat, setPat] = useState(false);
-  const [sub, setSub] = useState<'none' | 'rsi' | 'macd'>('none');
+  const [ich, setIch] = useState(false);
+  const [sub, setSub] = useState<'none' | 'rsi' | 'macd' | 'stoch' | 'adx'>('none');
   const baseBars = useMemo(() => resample(rawBars, tf), [rawBars, tf]);
   const bars = useMemo(() => (ha ? heikinAshi(baseBars) : baseBars), [baseBars, ha]);
 
+  // The wrapper only exists once bars arrive, so the observer must attach then (not on first mount).
+  const hasBars = rawBars.length > 0;
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -65,8 +68,9 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
       if (width > 0) setW(width);
     });
     ro.observe(el);
+    setW(el.clientWidth || 320);
     return () => ro.disconnect();
-  }, []);
+  }, [hasBars]);
 
   const n = Math.max(12, Math.round(RANGE_DAYS[range] / (tf === 'W' ? 5 : tf === 'M' ? 21 : 1)));
   const offset = Math.max(0, bars.length - n);
@@ -84,10 +88,18 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
   const levels = useMemo(() => (sr ? supportResistance(data) : []), [sr, data]);
   const patterns = useMemo(() => (pat ? detectPatterns(baseBars.slice(offset)).slice(-12) : []), [pat, baseBars, offset]);
   const subData = useMemo(() => {
+    if (sub === 'stoch') { const st = stochSeries(bars); return { k: st.k.slice(offset), d: st.d.slice(offset) }; }
+    if (sub === 'adx') { const a = adxSeries(bars); return { adx: a.adx.slice(offset), pdi: a.pdi.slice(offset), mdi: a.mdi.slice(offset) }; }
     if (sub === 'rsi') return { rsi: rsiSeries(closesAll).slice(offset) };
     if (sub === 'macd') { const m = macdSeries(closesAll); return { macd: m.macd.slice(offset), signal: m.signal.slice(offset), hist: m.hist.slice(offset) }; }
     return null;
-  }, [sub, closesAll, offset]);
+  }, [sub, closesAll, offset, bars]);
+  const ichi = useMemo(() => {
+    if (!ich) return null;
+    const c = ichimoku(bars);
+    const sh = (arr: (number | null)[]) => data.map((_, i) => arr[offset + i - 26] ?? null);
+    return { tenkan: c.tenkan.slice(offset), kijun: c.kijun.slice(offset), a: sh(c.spanA), b: sh(c.spanB) };
+  }, [ich, bars, data, offset]);
   const fib = useMemo(() => (fibOn ? computeFib(data, data.length) : null), [fibOn, data]);
   const padL = 6, padR = 62, padT = 10;
   const priceH = Math.max(120, height * 0.76);
@@ -103,6 +115,7 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
   if (ma.ma20) addSeries(series.ma20);
   if (ma.ma50) addSeries(series.ma50);
   if (ma.ma200) addSeries(series.ma200);
+  if (ichi) { addSeries(ichi.tenkan); addSeries(ichi.kijun); addSeries(ichi.a); addSeries(ichi.b); }
   if (bb) { addSeries(series.bbUpper); addSeries(series.bbLower); }
   const lo = vals.length ? Math.min(...vals) : 0;
   const hi = vals.length ? Math.max(...vals) : 1;
@@ -161,11 +174,11 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
             <button key={k} onClick={() => setTf(k)} className={`px-2 py-1 text-[11px] font-semibold ${tf === k ? 'bg-sky-600/30 text-sky-200' : 'text-slate-300 hover:bg-ink-700'}`}>{l}</button>
           ))}
         </div>
-        {([['ha', 'Heikin Ashi', ha, () => setHa(!ha)], ['sr', 'دعم/مقاومة', sr, () => setSr(!sr)], ['pat', 'أنماط الشموع', pat, () => setPat(!pat)]] as const).map(([k, l, on, fn]) => (
+        {([['ha', 'Heikin Ashi', ha, () => setHa(!ha)], ['sr', 'دعم/مقاومة', sr, () => setSr(!sr)], ['pat', 'أنماط الشموع', pat, () => setPat(!pat)], ['ich', 'Ichimoku', ich, () => setIch(!ich)]] as const).map(([k, l, on, fn]) => (
           <button key={k} onClick={fn} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${on ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200' : 'border-ink-600 text-slate-400'}`}>{l}</button>
         ))}
-        {(['rsi', 'macd'] as const).map((k) => (
-          <button key={k} onClick={() => setSub(sub === k ? 'none' : k)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${sub === k ? 'border-violet-400/60 bg-violet-500/20 text-violet-200' : 'border-ink-600 text-slate-400'}`}>{k.toUpperCase()}</button>
+        {(['rsi', 'macd', 'stoch', 'adx'] as const).map((k) => (
+          <button key={k} onClick={() => setSub(sub === k ? 'none' : k)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${sub === k ? 'border-violet-400/60 bg-violet-500/20 text-violet-200' : 'border-ink-600 text-slate-400'}`}>{k === 'stoch' ? 'Stoch' : k.toUpperCase()}</button>
         ))}
         <button onClick={() => setBb(!bb)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${bb ? 'border-sky-400/60 bg-sky-500/20 text-sky-200' : 'border-ink-600 text-slate-400'}`}>Bollinger</button>
         {last && <span className="ms-auto text-[11px] text-slate-500">آخر شمعة: <span className="num">{last.date}</span></span>}
@@ -195,6 +208,22 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
             </g>
           );
         })}
+        {ichi && (() => {
+          const cloud: string[] = [];
+          for (let i = 0; i < data.length - 1; i++) {
+            const a0 = ichi.a[i], b0 = ichi.b[i], a1 = ichi.a[i + 1], b1 = ichi.b[i + 1];
+            if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
+            cloud.push(`M${x(i)},${y(a0)} L${x(i + 1)},${y(a1)} L${x(i + 1)},${y(b1)} L${x(i)},${y(b0)} Z`);
+          }
+          const up = (ichi.a[data.length - 1] ?? 0) >= (ichi.b[data.length - 1] ?? 0);
+          return (<g pointerEvents="none">
+            <path d={cloud.join(' ')} fill={up ? '#22c55e' : '#ef4444'} opacity={0.13} />
+            <path d={path(ichi.a)} fill="none" stroke="#22c55e" strokeWidth={0.9} opacity={0.7} />
+            <path d={path(ichi.b)} fill="none" stroke="#ef4444" strokeWidth={0.9} opacity={0.7} />
+            <path d={path(ichi.tenkan)} fill="none" stroke="#06b6d4" strokeWidth={1.1} />
+            <path d={path(ichi.kijun)} fill="none" stroke="#f97316" strokeWidth={1.1} />
+          </g>);
+        })()}
         {levels.map((l) => (
           <g key={`sr${l.kind}${l.price}`} pointerEvents="none">
             <line x1={padL} x2={w - padR} y1={y(l.price)} y2={y(l.price)} stroke={l.kind === 'support' ? '#22c55e' : '#ef4444'} strokeWidth={1} strokeDasharray="8 4" opacity={0.7} />
@@ -250,6 +279,28 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
               <path d={line(subData.rsi, yy)} fill="none" stroke="#a78bfa" strokeWidth={1.4} />
               <text x={padL + 3} y={top + 10} fill="#a78bfa" fontSize={10} fontWeight={700}>RSI 14 {lastR != null ? fmt(lastR as number, 1) : ''}</text>
               <text x={w - padR + 6} y={yy(70) + 3} fill="#7c8aa5" fontSize={9}>70</text><text x={w - padR + 6} y={yy(30) + 3} fill="#7c8aa5" fontSize={9}>30</text>
+            </g>);
+          }
+          if (subData.k) {
+            const yy = (v: number) => top + (1 - v / 100) * h;
+            return (<g pointerEvents="none">
+              {[20, 80].map((v) => <line key={v} x1={padL} x2={w - padR} y1={yy(v)} y2={yy(v)} stroke="#475569" strokeDasharray="3 4" />)}
+              <path d={line(subData.k, yy)} fill="none" stroke="#38bdf8" strokeWidth={1.3} />
+              <path d={line(subData.d ?? [], yy)} fill="none" stroke="#f59e0b" strokeWidth={1.3} />
+              <text x={padL + 3} y={top + 10} fill="#38bdf8" fontSize={10} fontWeight={700}>Stochastic 14,3,3</text>
+              <text x={w - padR + 6} y={yy(80) + 3} fill="#7c8aa5" fontSize={9}>80</text><text x={w - padR + 6} y={yy(20) + 3} fill="#7c8aa5" fontSize={9}>20</text>
+            </g>);
+          }
+          if (subData.adx) {
+            const mx = Math.max(50, ...[...subData.adx, ...(subData.pdi ?? []), ...(subData.mdi ?? [])].filter((v): v is number => v != null));
+            const yy = (v: number) => top + (1 - v / mx) * h;
+            return (<g pointerEvents="none">
+              <line x1={padL} x2={w - padR} y1={yy(25)} y2={yy(25)} stroke="#475569" strokeDasharray="3 4" />
+              <path d={line(subData.pdi ?? [], yy)} fill="none" stroke="#10b981" strokeWidth={1.1} />
+              <path d={line(subData.mdi ?? [], yy)} fill="none" stroke="#f43f5e" strokeWidth={1.1} />
+              <path d={line(subData.adx, yy)} fill="none" stroke="#e2e8f0" strokeWidth={1.6} />
+              <text x={padL + 3} y={top + 10} fill="#e2e8f0" fontSize={10} fontWeight={700}>ADX 14 (أبيض) +DI أخضر -DI أحمر</text>
+              <text x={w - padR + 6} y={yy(25) + 3} fill="#7c8aa5" fontSize={9}>25</text>
             </g>);
           }
           const all = [...(subData.macd ?? []), ...(subData.signal ?? []), ...(subData.hist ?? [])].filter((v): v is number => v != null);

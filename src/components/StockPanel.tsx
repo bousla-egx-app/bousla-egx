@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, BellPlus, BookmarkPlus, BookmarkCheck, Loader2, Newspaper, PlusCircle, ShieldAlert, Star, X } from 'lucide-react';
+import { AlertTriangle, BellPlus, BookmarkPlus, BookmarkCheck, FileText, Loader2, Newspaper, PlusCircle, ShieldAlert, Star, X } from 'lucide-react';
 import { useApp } from '../store';
 import { api, type ComparePayload } from '../services/apiService';
 import { Badge, Card, Field, Modal, NumInput, ScoreBar, SignalBadge } from './ui';
@@ -10,6 +10,7 @@ import { MultiLine } from './Compare';
 import { fmt, fmtInt, fmtPct, signClass } from '../utils/format';
 import { isFomo } from '../engine/scoring';
 import { pointsFor } from '../utils/news';
+import { openReport } from '../utils/report';
 import type { Stock, StockDetail } from '../types';
 
 type Tab = 'overview' | 'tech' | 'news';
@@ -130,6 +131,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                 {watched ? <BookmarkCheck size={14} /> : <BookmarkPlus size={14} />}{watched ? 'في قائمتي' : 'أضف لقائمتي'}
               </button>
               <button className="btn" onClick={openAlert}><BellPlus size={14} /> تنبيه سعري</button>
+              <button className="btn" onClick={() => { if (!openReport(s, sc ? { total: sc.total, signal: sc.signal } : undefined)) notify('المتصفح منع نافذة التقرير. اسمح بالنوافذ المنبثقة'); }}><FileText size={14} /> تقرير PDF</button>
               <button className="btn btn-primary" onClick={() => { setTradeDraft({ ticker: s.ticker, shares: 0, entry: s.price, target: s.target, stop: s.stopLoss }); openStock(null); onTrade(); }}><Star size={14} /> صفقة جديدة</button>
               <button className="btn !p-1.5" onClick={() => openStock(null)} aria-label="إغلاق"><X size={18} /></button>
             </div>

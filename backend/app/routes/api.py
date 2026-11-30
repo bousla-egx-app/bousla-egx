@@ -68,6 +68,13 @@ def compare(tickers: str = "", days: int = 252, db: Session = Depends(get_db)):
     return stocks_svc.compare(db, wanted, max(5, min(days, 400)))
 
 
+@router.get("/analytics/correlation")
+def analytics_correlation(tickers: str = "", days: int = 126, db: Session = Depends(get_db)):
+    """Return correlation of daily returns. Without tickers, every tracked stock that has stored prices."""
+    wanted = [t.strip().upper() for t in tickers.split(",") if t.strip()] or [u["ticker"] for u in UNIVERSE]
+    return stocks_svc.correlation(db, wanted[:40], max(30, min(days, 400)))
+
+
 @router.get("/market/all")
 def market_all(search: str = "", sort: str = "market_cap", limit: int = 400, db: Session = Depends(get_db)):
     """Whole EGX list. Rows that are also tracked (deep analytics) carry the checked price and a verified flag."""

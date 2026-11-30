@@ -20,6 +20,7 @@ export interface MarketRowDto {
   ticker: string; name: string; price: number; changePct: number; marketCap: number | null; revenue: number | null;
   deep: boolean; index: string | null; sector: string | null; nameAr: string | null; verified: boolean | null; asOf: string;
 }
+export interface CorrelationPayload { tickers: string[]; names: string[]; matrix: (number | null)[][]; days: number; from: string | null; to: string | null }
 export interface MarketAll { count: number; rows: MarketRowDto[] }
 export interface SourceCheck { name: string; price: number; date: string; ok?: boolean }
 export interface DataHealth {
@@ -59,6 +60,7 @@ export const api = {
   compare: (tickers: string[], days = 252) =>
     call<ComparePayload>(`/api/compare?tickers=${encodeURIComponent(tickers.join(','))}&days=${days}`, { timeoutMs: 20000 }),
   marketAll: (search = '', sort = 'market_cap') => call<MarketAll>(`/api/market/all?search=${encodeURIComponent(search)}&sort=${sort}`, { timeoutMs: 20000 }),
+  correlation: (days = 126) => call<CorrelationPayload>(`/api/analytics/correlation?days=${days}`, { timeoutMs: 20000 }),
   dataHealth: () => call<DataHealth>('/api/data/health', { timeoutMs: 20000 }),
   syncNow: () => call<Record<string, unknown>>('/api/sync/now', { method: 'POST', timeoutMs: 90000 }),
   analyze: (b: { ticker: string; title: string; rawText: string; source: string }) =>

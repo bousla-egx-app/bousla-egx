@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BookOpenCheck, Bookmark, Bot, Compass, GitCompare, Globe2, LayoutDashboard, Loader2, MoreHorizontal, Radio, RefreshCw, RotateCcw, ScanSearch, Search, Settings2, ShieldCheck, SlidersHorizontal, WifiOff, X } from 'lucide-react';
+import { Activity, Bell, BookOpenCheck, Bookmark, Bot, Compass, GitCompare, Globe2, LayoutDashboard, Loader2, MoreHorizontal, Radio, RefreshCw, RotateCcw, ScanSearch, Search, Settings2, ShieldCheck, SlidersHorizontal, WifiOff, X } from 'lucide-react';
 import { useApp } from './store';
 import MarketOverview from './components/MarketOverview';
 import Scanner from './components/Scanner';
@@ -15,6 +15,7 @@ import CommandPalette from './components/CommandPalette';
 import Compare from './components/Compare';
 import AllMarket from './components/AllMarket';
 import DataHealth from './components/DataHealth';
+import Analysis from './components/Analysis';
 import Calendar from './components/Calendar';
 import WarmupBanner from './components/WarmupBanner';
 import { Disclaimer, Modal, TickerChip } from './components/ui';
@@ -25,6 +26,7 @@ const TABS = [
   { id: 'scanner', label: 'ماسح الأسهم', icon: ScanSearch },
   { id: 'market', label: 'كل السوق', icon: Globe2 },
   { id: 'watchlist', label: 'قائمتي', icon: Bookmark },
+  { id: 'analysis', label: 'تحليل السوق', icon: Activity },
   { id: 'compare', label: 'المقارنة', icon: GitCompare },
   { id: 'macro', label: 'الأخبار العالمية', icon: Globe2 },
   { id: 'risk', label: 'حاسبة المخاطر', icon: ShieldCheck },
@@ -192,6 +194,7 @@ export default function App() {
         {tab === 'scanner' && <Scanner />}
         {tab === 'market' && <AllMarket />}
         {tab === 'watchlist' && <Watchlist />}
+        {tab === 'analysis' && <Analysis />}
         {tab === 'compare' && <Compare />}
         {tab === 'macro' && <MacroHub />}
         {tab === 'risk' && <RiskCalc onSend={() => { setOpenNew(true); setTab('portfolio'); }} />}

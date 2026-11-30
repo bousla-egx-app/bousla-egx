@@ -106,3 +106,60 @@ export function supportResistance(bars: Bar[], wing = 3, maxEach = 3): Level[] {
   const above = lv.filter((l) => l.price > last).sort((a, b) => a.price - b.price).slice(0, maxEach).map((l) => ({ ...l, kind: 'resistance' as const }));
   return [...below, ...above];
 }
+
+/** Slow stochastic (14,3,3). */
+export function stochSeries(bars: Bar[], kp = 14, ks = 3, dp = 3) {
+  const raw: (number | null)[] = bars.map((_, i) => {
+    if (i < kp - 1) return null;
+    const w = bars.slice(i - kp + 1, i + 1);
+    const hh = Math.max(...w.map((b) => b.high)), ll = Math.min(...w.map((b) => b.low));
+    return hh === ll ? 50 : ((bars[i].close - ll) / (hh - ll)) * 100;
+  });
+  const sma = (arr: (number | null)[], n: number) => arr.map((_, i) => {
+    const w = arr.slice(Math.max(0, i - n + 1), i + 1);
+    return i >= n - 1 && w.every((v) => v != null) ? (w as number[]).reduce((a, b) => a + b, 0) / n : null;
+  });
+  const k = sma(raw, ks);
+  return { k, d: sma(k, dp) };
+}
+
+/** Wilder ADX with +DI and -DI. */
+export function adxSeries(bars: Bar[], period = 14) {
+  const n = bars.length;
+  const adx: (number | null)[] = Array(n).fill(null), pdi: (number | null)[] = Array(n).fill(null), mdi: (number | null)[] = Array(n).fill(null);
+  if (n <= period * 2) return { adx, pdi, mdi };
+  const tr: number[] = [0], pdm: number[] = [0], mdm: number[] = [0];
+  for (let i = 1; i < n; i++) {
+    const up = bars[i].high - bars[i - 1].high, dn = bars[i - 1].low - bars[i].low;
+    pdm.push(up > dn && up > 0 ? up : 0);
+    mdm.push(dn > up && dn > 0 ? dn : 0);
+    tr.push(Math.max(bars[i].high - bars[i].low, Math.abs(bars[i].high - bars[i - 1].close), Math.abs(bars[i].low - bars[i - 1].close)));
+  }
+  let sTr = tr.slice(1, period + 1).reduce((a, b) => a + b, 0);
+  let sP = pdm.slice(1, period + 1).reduce((a, b) => a + b, 0);
+  let sM = mdm.slice(1, period + 1).reduce((a, b) => a + b, 0);
+  const dx: number[] = [];
+  for (let i = period; i < n; i++) {
+    if (i > period) { sTr = sTr - sTr / period + tr[i]; sP = sP - sP / period + pdm[i]; sM = sM - sM / period + mdm[i]; }
+    const p = sTr ? (100 * sP) / sTr : 0, m = sTr ? (100 * sM) / sTr : 0;
+    pdi[i] = p; mdi[i] = m;
+    dx.push(p + m ? (100 * Math.abs(p - m)) / (p + m) : 0);
+    if (dx.length === period) adx[i] = dx.reduce((a, b) => a + b, 0) / period;
+    else if (dx.length > period) adx[i] = ((adx[i - 1] as number) * (period - 1) + dx[dx.length - 1]) / period;
+  }
+  return { adx, pdi, mdi };
+}
+
+/** Ichimoku (9,26,52). Senkou spans are returned aligned to the bar they are calculated on; the chart shifts them 26 bars ahead. */
+export function ichimoku(bars: Bar[]) {
+  const mid = (i: number, p: number) => {
+    if (i < p - 1) return null;
+    const w = bars.slice(i - p + 1, i + 1);
+    return (Math.max(...w.map((b) => b.high)) + Math.min(...w.map((b) => b.low))) / 2;
+  };
+  const tenkan = bars.map((_, i) => mid(i, 9));
+  const kijun = bars.map((_, i) => mid(i, 26));
+  const spanA = bars.map((_, i) => (tenkan[i] != null && kijun[i] != null ? ((tenkan[i] as number) + (kijun[i] as number)) / 2 : null));
+  const spanB = bars.map((_, i) => mid(i, 52));
+  return { tenkan, kijun, spanA, spanB };
+}

@@ -125,3 +125,16 @@ def test_rate_limit_and_static(tmp_path, monkeypatch):
     codes = [c.post("/api/disclosures/analyze", json={}).status_code for _ in range(5)]
     assert codes[-1] == 429 and 429 not in codes[:3]
     get_settings.cache_clear()
+
+
+def test_correlation_matrix(client, fake):
+    prov = FakeProvider(bars={"COMI": make_bars(), "TMGH": make_bars(start=50)})
+    fake(prov)
+    sync.sync_prices(prov)
+    j = client.get("/api/analytics/correlation?days=60").json()
+    assert set(j["tickers"]) == {"COMI", "TMGH"}
+    n = len(j["tickers"])
+    assert len(j["matrix"]) == n and all(len(r) == n for r in j["matrix"])
+    assert j["matrix"][0][0] == 1.0
+    assert j["matrix"][0][1] == j["matrix"][1][0]
+    assert client.get("/api/analytics/correlation?tickers=NOPE").json()["tickers"] == []

@@ -6,6 +6,7 @@ import { fmt, fmtPct, signClass } from '../utils/format';
 import { downloadTemplate, exportRows, parseQuoteFile } from '../utils/importer';
 import { SECTORS } from '../data/sectors';
 import type { Stock } from '../types';
+import { EMPTY_ADV, passAdv, type Adv } from '../engine/screen';
 
 type SortKey = 'ticker' | 'price' | 'changePct' | 'r1w' | 'r1m' | 'rsi' | 'pe' | 'vol' | 'score' | 'tech';
 type Preset = 'all' | 'strong' | 'oversold' | 'trend' | 'nearHigh' | 'spike' | 'value' | 'weak';
@@ -22,7 +23,7 @@ const PRESETS: { id: Preset; label: string; hint: string }[] = [
 ];
 
 /** A saved screen: the filter combination the user keeps coming back to. Lives in this browser only. */
-type Screen = { id: string; name: string; index: string; sector: string; preset: Preset; minScore: number; sort: { key: SortKey; dir: 1 | -1 } };
+type Screen = { id: string; name: string; index: string; sector: string; preset: Preset; minScore: number; sort: { key: SortKey; dir: 1 | -1 }; adv?: Adv };
 const SCREENS_KEY = 'bousla-screens-v1';
 const loadScreens = (): Screen[] => {
   try {
@@ -46,6 +47,9 @@ export default function Scanner() {
   const [screens, setScreens] = useState<Screen[]>(loadScreens);
   const [saveOpen, setSaveOpen] = useState(false);
   const [screenName, setScreenName] = useState('');
+  const [adv, setAdv] = useState<Adv>(EMPTY_ADV);
+  const [advOpen, setAdvOpen] = useState(false);
+  const advCount = Object.entries(adv).filter(([k, v]) => v !== EMPTY_ADV[k as keyof Adv]).length;
 
   useEffect(() => {
     try { localStorage.setItem(SCREENS_KEY, JSON.stringify(screens)); } catch { /* quota */ }
@@ -54,7 +58,7 @@ export default function Scanner() {
   const saveScreen = () => {
     const name = screenName.trim();
     if (!name) return;
-    const next: Screen = { id: `${Date.now()}`, name, index, sector, preset, minScore, sort };
+    const next: Screen = { id: `${Date.now()}`, name, index, sector, preset, minScore, sort, adv };
     setScreens([...screens.filter((x) => x.name !== name), next]);
     setScreenName('');
     setSaveOpen(false);
@@ -63,6 +67,7 @@ export default function Scanner() {
   const applyScreen = (sc: Screen) => {
     setIndex(sc.index); setSector(sc.sector); setPreset(sc.preset); setMinScore(sc.minScore);
     if (sc.sort) setSort(sc.sort);
+    setAdv(sc.adv ?? EMPTY_ADV);
     notify(`تم تطبيق الشاشة "${sc.name}"`);
   };
 
@@ -80,6 +85,7 @@ export default function Scanner() {
       if (preset === 'nearHigh' && (s.rangePos52 ?? 0) < 85) return false;
       if (preset === 'spike' && !(s.avgVolume20 > 0 && s.volume / s.avgVolume20 >= 2)) return false;
       if (preset === 'value' && !(s.pe != null && s.pe > 0 && s.pe < 8)) return false;
+      if (advCount && !passAdv(s, adv)) return false;
       if (nq && !(s.ticker.toLowerCase().includes(nq) || norm(s.nameAr).includes(nq))) return false;
       return true;
     });
@@ -101,7 +107,7 @@ export default function Scanner() {
       const y = val(b);
       return (typeof x === 'string' ? x.localeCompare(y as string) : (x as number) - (y as number)) * sort.dir;
     });
-  }, [stocks, scores, index, sector, minScore, preset, q, sort]);
+  }, [stocks, scores, index, sector, minScore, preset, q, sort, adv, advCount]);
 
   const toggle = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === 'ticker' ? 1 : -1 }));
   const Th = ({ k, children }: { k: SortKey; children: string }) => (
@@ -202,8 +208,27 @@ export default function Scanner() {
             <input type="range" min={0} max={100} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="w-full" />
           </div>
           <div className="flex items-end">
-            <button className="btn w-full" onClick={() => { setPreset('all'); setIndex('الكل'); setSector('الكل'); setMinScore(0); setQ(''); }}>إعادة ضبط الفلاتر</button>
+            <button className="btn w-full" onClick={() => { setAdv(EMPTY_ADV); setPreset('all'); setIndex('الكل'); setSector('الكل'); setMinScore(0); setQ(''); }}>إعادة ضبط الفلاتر</button>
           </div>
+        </div>
+        <div className="mt-3 border-t border-ink-700/60 pt-2">
+          <button className="btn !py-1 text-xs" onClick={() => setAdvOpen(!advOpen)}><SlidersHorizontal size={12} /> فلاتر متقدمة{advCount ? ` (${advCount})` : ''}</button>
+          {advOpen && (
+            <div className="mt-2 space-y-2">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+                {([['priceMin', 'السعر من'], ['priceMax', 'السعر إلى'], ['peMax', 'P/E حتى'], ['pbMax', 'P/B حتى'], ['rsiMin', 'RSI من'], ['rsiMax', 'RSI إلى'], ['r1mMin', 'عائد شهر % من'], ['yieldMin', 'عائد توزيعات % من'], ['adxMin', 'ADX من (قوة الاتجاه)'], ['capMin', 'قيمة سوقية من (مليار)']] as const).map(([k, l]) => (
+                  <label key={k} className="block"><span className="label">{l}</span>
+                    <input className="input" inputMode="decimal" value={adv[k]} onChange={(e) => setAdv({ ...adv, [k]: e.target.value })} /></label>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {([['aboveMa200', 'فوق متوسط 200'], ['goldenCross', 'متوسط 50 فوق 200'], ['macdUp', 'MACD يتحسن'], ['stochLow', 'Stochastic تحت 20'], ['stochHigh', 'Stochastic فوق 80']] as const).map(([k, l]) => (
+                  <button key={k} onClick={() => setAdv({ ...adv, [k]: !adv[k] })} className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${adv[k] ? 'border-emerald-500/60 bg-emerald-600/25 text-emerald-200' : 'border-ink-600 text-slate-300 hover:bg-ink-700'}`}>{l}</button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">السهم الذي ليس عليه بيانات حقيقية للشرط يُستبعد، ولا نقدّر أي رقم.</p>
+            </div>
+          )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500"><span className="num">{rows.length}</span> من <span className="num">{stocks.length}</span> سهم</span>
