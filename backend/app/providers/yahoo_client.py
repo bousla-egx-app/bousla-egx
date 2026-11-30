@@ -23,7 +23,8 @@ log = logging.getLogger(__name__)
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 _CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-_QUOTE = "https://query1.finance.yahoo.com/v7/finance/quote"
+_QUOTE_HOSTS = ("https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
+_QUOTE_PATH = "/v7/finance/quote"
 
 
 class YahooError(RuntimeError):
@@ -36,6 +37,7 @@ class YahooClient:
                                     follow_redirects=True)
         self._crumb: str | None = None
         self._crumb_at = 0.0
+        self.last_quote_error = ""
         self._lock = threading.Lock()
 
     # -- session ---------------------------------------------------------
@@ -82,12 +84,15 @@ class YahooClient:
     def quotes(self, symbols: list[str]) -> dict[str, dict]:
         """Batched quote metadata (EPS, book value, shares, dividend yield) for many symbols at once."""
         out: dict[str, dict] = {}
+        self.last_quote_error = ""
         if not symbols:
             return out
-        for attempt in range(3):
+        for attempt in range(4):
+            host = _QUOTE_HOSTS[attempt % len(_QUOTE_HOSTS)]
             try:
-                r = self._client.get(_QUOTE, params={"symbols": ",".join(symbols), "crumb": self.crumb()})
-                if r.status_code in (401, 403):
+                r = self._client.get(host + _QUOTE_PATH, params={"symbols": ",".join(symbols), "crumb": self.crumb()})
+                if r.status_code in (401, 403, 429):
+                    # 429 on a datacenter IP is usually the crumb being refused: mint a new one and retry.
                     self.crumb(force=True)
                     raise YahooError(f"quote auth {r.status_code}")
                 r.raise_for_status()
@@ -97,7 +102,8 @@ class YahooClient:
                         out[sym] = q
                 return out
             except Exception as e:  # noqa: BLE001
-                log.warning("quote batch failed (attempt %d): %s", attempt + 1, e)
+                self.last_quote_error = f"{type(e).__name__}: {e}"[:200]
+                log.warning("quote batch failed (attempt %d, %s): %s", attempt + 1, host, e)
                 time.sleep(0.8 * (2 ** attempt))
         return out
 

@@ -177,6 +177,11 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                   {stat('التقلب السنوي', s.volatility20 == null ? '—' : `${fmt(s.volatility20, 0)}%`)}
                   {stat('ROE / ديون', 'غير متاح', 'غير متوفر مجانا')}
                 </div>
+                {s.fundamentalsSource && s.fundamentalsSource !== 'none' && (
+                  <p className="mt-2 text-[11px] leading-5 text-slate-500">
+                    ربحية السهم والقيمة الدفترية من {s.fundamentalsSource}، والمضاعفات محسوبة على سعر اليوم.
+                  </p>
+                )}
                 {yearPos != null && (
                   <div className="mt-3" dir="ltr">
                     <div className="mb-1 flex justify-between text-[11px] text-slate-400"><span>أدنى 52 أسبوع</span><span>أعلى 52 أسبوع</span></div>

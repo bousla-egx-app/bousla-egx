@@ -41,6 +41,9 @@ export interface Stock {
   // Phase 3 analytics (all computed from real bars by the backend)
   pb?: number | null;
   eps?: number | null;
+  /** Where the EPS / book value came from (live Yahoo, TradingView, or the dated snapshot). */
+  fundamentalsSource?: string;
+  fundamentalsAsOf?: string | null;
   dividendYield?: number | null;
   ma100?: number | null;
   ma200?: number | null;

@@ -8,7 +8,9 @@ stocks.py, so a stale Yahoo quote can never make the multiple wrong.
 """
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 
 import httpx
 
@@ -18,6 +20,10 @@ from .yahoo_client import YahooClient
 log = logging.getLogger(__name__)
 
 _TV_URL = "https://scanner.tradingview.com/egypt/scan"
+# Shipped snapshot of the real trailing fundamentals (EPS, book value, shares) taken from Yahoo
+# on a host where its quote endpoint answers. Used only when both live sources return nothing,
+# so the hosted instance never shows an invented number and never shows nothing at all.
+_SNAPSHOT_PATH = Path(__file__).resolve().parents[1] / "data" / "fundamentals_snapshot.json"
 _TV_HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
@@ -57,33 +63,58 @@ class YahooFundamentalsProvider:
                       "shares": shares, "dividendYield": _num(q.get("dividendYield")),
                       "currency": q.get("currency"), "source": "yahoo-quote"}
 
+        yahoo_err = "" if quotes else (getattr(self.client, "last_quote_error", "") or "empty quote response")
+
         # Fallback (and gap filler) for hosts where Yahoo's quote endpoint returns nothing.
         missing = [t for t in tickers if t not in out]
+        tv_err = ""
         if missing:
-            tv = self._tradingview(missing)
+            tv, tv_err = self._tradingview(missing)
             for t, d in tv.items():
                 out[t] = d
-            for t in missing:
-                if t not in tv:
-                    errors[t] = "no fundamentals from yahoo or tradingview"
-        tv_count = sum(1 for d in out.values() if d.get("source") == "tradingview")
-        log.info("fundamentals: %d symbols (tradingview fallback used for %d)", len(out), tv_count)
+
+        # Last resort: the shipped snapshot of real Yahoo fundamentals.
+        still_missing = [t for t in tickers if t not in out]
+        if still_missing:
+            snap = _load_snapshot()
+            for t in still_missing:
+                d = snap.get(t)
+                if d:
+                    out[t] = d
+        for t in tickers:
+            if t not in out:
+                errors[t] = f"no fundamentals (yahoo: {yahoo_err[:60] or 'empty'}; tradingview: {tv_err[:60] or 'empty'})"
+
+        by_source = {}
+        for d in out.values():
+            by_source[d.get("source")] = by_source.get(d.get("source"), 0) + 1
+        log.info("fundamentals: %d symbols %s (yahoo_err=%s tv_err=%s)", len(out), by_source, yahoo_err[:80], tv_err[:80])
         return out, errors
 
-    def _tradingview(self, tickers: list[str]) -> dict[str, dict]:
+    def _tradingview(self, tickers: list[str]) -> tuple[dict[str, dict], str]:
         if not tickers:
-            return {}
+            return {}, ""
         body = {
             "symbols": {"tickers": [f"EGX:{t}" for t in tickers]},
             "columns": ["price_earnings_ttm", "market_cap_basic", "earnings_per_share_basic_ttm"],
         }
-        try:
-            r = self.http.post(_TV_URL, json=body)
-            r.raise_for_status()
-            rows = r.json().get("data") or []
-        except Exception as e:  # noqa: BLE001
-            log.warning("tradingview fundamentals failed: %s", e)
-            return {}
+        rows = []
+        err = ""
+        for attempt in range(2):
+            try:
+                r = self.http.post(_TV_URL, json=body)
+                if r.status_code == 429 or r.status_code >= 500:
+                    err = f"http {r.status_code}"
+                    continue
+                r.raise_for_status()
+                rows = r.json().get("data") or []
+                err = ""
+                break
+            except Exception as e:  # noqa: BLE001
+                err = str(e)[:120]
+                log.warning("tradingview fundamentals failed (attempt %d): %s", attempt + 1, e)
+        if err:
+            return {}, err
         out: dict[str, dict] = {}
         for row in rows:
             sym = str(row.get("s") or "")
@@ -97,4 +128,20 @@ class YahooFundamentalsProvider:
             out[ticker] = {"pe": round(pe, 2) if pe and pe > 0 else None,
                            "marketCap": cap, "eps": round(eps, 2) if eps is not None else None,
                            "source": "tradingview"}
-        return out
+        return out, ""
+
+
+def _load_snapshot() -> dict[str, dict]:
+    """Read the shipped fundamentals snapshot (real Yahoo numbers, dated)."""
+    try:
+        payload = json.loads(_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        log.warning("fundamentals snapshot unreadable: %s", e)
+        return {}
+    as_of = payload.get("asOf")
+    out: dict[str, dict] = {}
+    for t, d in (payload.get("tickers") or {}).items():
+        if not isinstance(d, dict):
+            continue
+        out[t] = {**d, "source": "snapshot", "asOf": as_of}
+    return out

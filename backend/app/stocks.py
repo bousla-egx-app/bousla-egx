@@ -61,8 +61,20 @@ def stock_dict(u: dict, c: StockCache, fund: dict | None = None) -> dict:
         "dataSource": "live" if not c.last_error else "cached",
         "provider": c.source, "lastBarDate": c.last_bar_date,
         "fetchedAt": c.fetched_at.isoformat() if c.fetched_at else None,
-        "fundamentalsSource": "yahoo (EPS/القيمة الدفترية)" if (eps is not None or book is not None) else "none",
+        "fundamentalsSource": _fund_source_label(fund, eps, book),
+        "fundamentalsAsOf": fund.get("asOf"),
     }
+
+
+def _fund_source_label(fund: dict, eps, book) -> str:
+    src = fund.get("source")
+    if src == "snapshot":
+        return f"أساسيات آخر 12 شهر (تحديث {fund.get('asOf') or 'سابق'})"
+    if src == "tradingview":
+        return "TradingView (مباشر)"
+    if src == "yahoo-quote" or eps is not None or book is not None:
+        return "Yahoo (مباشر)"
+    return "none"
 
 
 def list_stocks(db: Session, index: str | None = None, sector: str | None = None, search: str | None = None) -> list[dict]:
