@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, BellPlus, BookmarkPlus, BookmarkCheck, Loader2, Newspaper, PlusCircle, ShieldAlert, Star, X } from 'lucide-react';
 import { useApp } from '../store';
-import { api } from '../services/apiService';
+import { api, type ComparePayload } from '../services/apiService';
 import { Badge, Card, Field, Modal, NumInput, ScoreBar, SignalBadge } from './ui';
 import CandleChart from './Chart';
 import { TechnicalGauge, TechnicalTables } from './Technicals';
+import { MultiLine } from './Compare';
 import { fmt, fmtInt, fmtPct, signClass } from '../utils/format';
 import { isFomo } from '../engine/scoring';
 import { pointsFor } from '../utils/news';
@@ -20,6 +21,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
   const [detail, setDetail] = useState<StockDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
+  const [cmp, setCmp] = useState<ComparePayload | null>(null);
   const [alertOpen, setAlertOpen] = useState(false);
   const [alertForm, setAlertForm] = useState<{ above: string; below: string }>({ above: '', below: '' });
   const [raw, setRaw] = useState({ title: '', text: '', source: 'إفصاح البورصة' });
@@ -28,6 +30,18 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
 
   const base: Stock | undefined = stocks.find((x) => x.ticker === drawerTicker);
   const s: Stock | undefined = detail && base && detail.ticker === base.ticker ? { ...base, ...detail } : base;
+
+  // Market comparison for the open stock: real closes for both, rebased to 100 over six months.
+  const tickerKey = s?.ticker ?? null;
+  useEffect(() => {
+    if (!tickerKey) { setCmp(null); return; }
+    let alive = true;
+    setCmp(null);
+    api.compare([tickerKey], 132)
+      .then((d) => { if (alive) setCmp(d); })
+      .catch(() => { if (alive) setCmp(null); });
+    return () => { alive = false; };
+  }, [tickerKey]);
 
   useEffect(() => {
     if (!drawerTicker) { setDetail(null); return; }
@@ -198,6 +212,16 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                     <div key={l}><div className="text-[10px] text-slate-500">{l}</div><div className={`num font-bold ${v == null ? 'text-slate-500' : signClass(v)}`}>{v == null ? '—' : fmtPct(v, 1)}</div></div>
                   ))}
                 </div>
+              </Card>
+              <Card title="مقارنة بالسوق (6 شهور)" className="lg:col-span-3">
+                {cmp && cmp.series.length ? (
+                  <>
+                    <MultiLine series={cmp.series} market={cmp.market} height={180} />
+                    <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                      {s.ticker} {cmp.series[0].changePct >= 0 ? '+' : ''}{fmt(cmp.series[0].changePct, 2)}% مقابل السوق {cmp.market?.changePct != null ? `${cmp.market.changePct >= 0 ? '+' : ''}${fmt(cmp.market.changePct, 2)}%` : '—'} في نفس الفترة. السوق هنا متوسط متساوي الأوزان محسوب من أسهم الماسح، وليس EGX 30 الرسمي.
+                    </p>
+                  </>
+                ) : <p className="text-sm text-slate-400">تعذر جلب بيانات المقارنة من الخادم.</p>}
               </Card>
             </div>
           </div>

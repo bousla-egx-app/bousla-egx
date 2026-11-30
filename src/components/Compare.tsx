@@ -11,7 +11,7 @@ const LABEL: Record<Range, string> = { '1M': 'شهر', '3M': '3 شهور', '6M':
 const COLORS = ['#34d399', '#38bdf8', '#fbbf24', '#f472b6', '#a78bfa', '#fb7185'];
 const MAX = 4;
 
-function MultiLine({ series, market, height = 300 }: { series: CompareSeries[]; market: MarketSeries | null; height?: number }) {
+export function MultiLine({ series, market, height = 300 }: { series: CompareSeries[]; market: MarketSeries | null; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);

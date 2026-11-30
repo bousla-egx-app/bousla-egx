@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, Download, FileSpreadsheet, FileUp, Flame, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownUp, Bookmark, Download, FileSpreadsheet, FileUp, Flame, Save, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useApp } from '../store';
 import { Badge, Card, ScoreBar, SignalBadge } from './ui';
 import { fmt, fmtPct, signClass } from '../utils/format';
@@ -21,6 +21,17 @@ const PRESETS: { id: Preset; label: string; hint: string }[] = [
   { id: 'weak', label: 'ضعيف (تجنب)', hint: 'درجة أقل من 40' },
 ];
 
+/** A saved screen: the filter combination the user keeps coming back to. Lives in this browser only. */
+type Screen = { id: string; name: string; index: string; sector: string; preset: Preset; minScore: number; sort: { key: SortKey; dir: 1 | -1 } };
+const SCREENS_KEY = 'bousla-screens-v1';
+const loadScreens = (): Screen[] => {
+  try {
+    const raw = localStorage.getItem(SCREENS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Screen[]) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x.name === 'string') : [];
+  } catch { return []; }
+};
+
 const norm = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '');
 
 export default function Scanner() {
@@ -32,6 +43,28 @@ export default function Scanner() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'score', dir: -1 });
   const fileRef = useRef<HTMLInputElement>(null);
+  const [screens, setScreens] = useState<Screen[]>(loadScreens);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [screenName, setScreenName] = useState('');
+
+  useEffect(() => {
+    try { localStorage.setItem(SCREENS_KEY, JSON.stringify(screens)); } catch { /* quota */ }
+  }, [screens]);
+
+  const saveScreen = () => {
+    const name = screenName.trim();
+    if (!name) return;
+    const next: Screen = { id: `${Date.now()}`, name, index, sector, preset, minScore, sort };
+    setScreens([...screens.filter((x) => x.name !== name), next]);
+    setScreenName('');
+    setSaveOpen(false);
+    notify(`تم حفظ الشاشة "${name}" في هذا المتصفح`);
+  };
+  const applyScreen = (sc: Screen) => {
+    setIndex(sc.index); setSector(sc.sector); setPreset(sc.preset); setMinScore(sc.minScore);
+    if (sc.sort) setSort(sc.sort);
+    notify(`تم تطبيق الشاشة "${sc.name}"`);
+  };
 
   const rows = useMemo(() => {
     const nq = norm(q.trim());
@@ -123,6 +156,26 @@ export default function Scanner() {
               {p.label}
             </button>
           ))}
+        </div>
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 border-t border-ink-700/60 pt-2">
+          <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-400"><Bookmark size={12} /> شاشاتي:</span>
+          {screens.map((sc) => (
+            <span key={sc.id} className="inline-flex items-center gap-1 rounded-lg border border-ink-600 bg-ink-800 px-2 py-0.5 text-[11px]">
+              <button className="font-semibold text-slate-200 hover:text-emerald-300" onClick={() => applyScreen(sc)}>{sc.name}</button>
+              <button aria-label={`حذف ${sc.name}`} className="text-slate-500 hover:text-rose-300" onClick={() => setScreens(screens.filter((x) => x.id !== sc.id))}><X size={11} /></button>
+            </span>
+          ))}
+          {!screens.length && <span className="text-[11px] text-slate-500">احفظ أي تركيبة فلاتر باسم وترجع لها بضغطة.</span>}
+          {saveOpen ? (
+            <span className="inline-flex items-center gap-1">
+              <input autoFocus value={screenName} onChange={(e) => setScreenName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveScreen(); if (e.key === 'Escape') setSaveOpen(false); }}
+                placeholder="اسم الشاشة" className="input !w-32 !py-0.5 text-xs" />
+              <button className="btn !px-2 !py-0.5 text-xs" onClick={saveScreen}>حفظ</button>
+              <button className="btn !px-2 !py-0.5 text-xs" onClick={() => setSaveOpen(false)}>إلغاء</button>
+            </span>
+          ) : (
+            <button className="btn !px-2 !py-0.5 text-xs" onClick={() => setSaveOpen(true)}><Save size={12} /> حفظ الشاشة الحالية</button>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
           <div className="col-span-2">
