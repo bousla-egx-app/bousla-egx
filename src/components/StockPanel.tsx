@@ -28,7 +28,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [form, setForm] = useState({ title: '', impact: 5, kind: 'خبر' as 'خبر' | 'إفصاح', key: '' });
 
-  const base: Stock | undefined = stocks.find((x) => x.ticker === drawerTicker);
+  const base: Stock | undefined = stocks.find((x) => x.ticker === drawerTicker) ?? (detail && detail.ticker === drawerTicker ? (detail as unknown as Stock) : undefined);
   const s: Stock | undefined = detail && base && detail.ticker === base.ticker ? { ...base, ...detail } : base;
 
   // Market comparison for the open stock: real closes for both, rebased to 100 over six months.
@@ -225,6 +225,54 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                   </div>
                 )}
               </Card>
+              {detail?.financials?.years?.length ? (
+                <Card title="قائمة الدخل السنوية">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="text-[11px] text-slate-400">
+                        <tr><th className="p-1.5 text-start">البند</th>{detail.financials.years.map((y) => <th key={y} className="num p-1.5 text-end">{y}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {([['الإيرادات', detail.financials.revenue], ['صافي الربح', detail.financials.netIncome], ['ربحية السهم', detail.financials.eps]] as const).map(([label, row]) =>
+                          row && row.length ? (
+                            <tr key={label} className="border-t border-ink-700/60">
+                              <td className="p-1.5 text-slate-300">{label}</td>
+                              {row.map((v, i) => (
+                                <td key={i} className="num p-1.5 text-end text-slate-100">{v == null ? '—' : label === 'ربحية السهم' ? fmt(v) : fmt(v, 0)}</td>
+                              ))}
+                            </tr>
+                          ) : null,
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-2 text-[11px] text-slate-500">الإيرادات وصافي الربح بملايين العملة المعلنة للشركة، وربحية السهم بالجنيه. المصدر StockAnalysis، آخر تحديث {detail.financials.asOf ?? '—'}.</p>
+                </Card>
+              ) : null}
+              {detail?.dividends?.history?.length ? (
+                <Card title="تاريخ التوزيعات">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {stat('العائد', detail.dividends.yield == null ? '—' : `${fmt(detail.dividends.yield, 2)}%`)}
+                    {stat('توزيع السنة', detail.dividends.annual == null ? '—' : `${fmt(detail.dividends.annual)} ج.م`)}
+                    {stat('الدورية', detail.dividends.frequency ?? '—')}
+                    {stat('نسبة التوزيع', detail.dividends.payoutRatio == null ? '—' : `${fmt(detail.dividends.payoutRatio, 1)}%`)}
+                  </div>
+                  <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-ink-600/50">
+                    <table className="w-full text-xs">
+                      <thead className="bg-ink-900/95 text-[11px] text-slate-400"><tr><th className="p-1.5 text-start">تاريخ الاستحقاق</th><th className="p-1.5 text-end">التوزيع (ج.م)</th><th className="p-1.5 text-end">الدفع</th></tr></thead>
+                      <tbody>
+                        {detail.dividends.history.map((d) => (
+                          <tr key={d.exDate} className="border-t border-ink-700/60">
+                            <td className="num p-1.5 text-slate-300">{d.exDate}</td>
+                            <td className="num p-1.5 text-end text-slate-100">{fmt(d.amount, 3)}</td>
+                            <td className="num p-1.5 text-end text-slate-400">{d.payDate ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              ) : null}
               <Card title="أداء الفترات">
                 <div className="grid grid-cols-5 gap-1 text-center text-xs">
                   {([['أسبوع', s.r1w], ['شهر', s.r1m], ['3 شهور', s.r3m], ['6 شهور', s.r6m], ['سنة', s.r1y]] as const).map(([l, v]) => (

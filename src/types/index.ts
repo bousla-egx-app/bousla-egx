@@ -47,6 +47,8 @@ export interface Stock {
   roa?: number | null; profitMargin?: number | null; operatingMargin?: number | null; payoutRatio?: number | null;
   priceTarget?: number | null; priceTargetUpside?: number | null; analystConsensus?: string | null; analystCount?: number | null;
   beta?: number | null; epsGrowthForecast?: number | null; forwardPe?: number | null; earningsDate?: string | null; exDividendDate?: string | null;
+  financials?: { years: string[]; periodEnding?: string[]; revenue?: (number|null)[]; revenueGrowth?: (number|null)[]; netIncome?: (number|null)[]; eps?: (number|null)[]; asOf?: string } | null;
+  dividends?: { yield?: number; annual?: number; frequency?: string; payoutRatio?: number; nextExDate?: string; history?: { exDate: string; amount: number; payDate?: string | null }[] } | null;
   verification?: {
     sources: { name: string; price: number; date: string; ok?: boolean }[];
     verified: boolean; maxDeviation: number | null; yahooCheck: string; historyFrom: string; notes: string[]; sessionDate: string;

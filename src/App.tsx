@@ -13,18 +13,22 @@ import SettingsModal from './components/SettingsModal';
 import StockPanel from './components/StockPanel';
 import CommandPalette from './components/CommandPalette';
 import Compare from './components/Compare';
+import AllMarket from './components/AllMarket';
+import DataHealth from './components/DataHealth';
 import { Disclaimer, Modal, TickerChip } from './components/ui';
 import { fmt, fmtPct, signClass } from './utils/format';
 
 const TABS = [
   { id: 'overview', label: 'نظرة السوق', icon: LayoutDashboard },
   { id: 'scanner', label: 'ماسح الأسهم', icon: ScanSearch },
+  { id: 'market', label: 'كل السوق', icon: Globe2 },
   { id: 'watchlist', label: 'قائمتي', icon: Bookmark },
   { id: 'compare', label: 'المقارنة', icon: GitCompare },
   { id: 'macro', label: 'الأخبار العالمية', icon: Globe2 },
   { id: 'risk', label: 'حاسبة المخاطر', icon: ShieldCheck },
   { id: 'portfolio', label: 'المحفظة واليوميات', icon: BookOpenCheck },
   { id: 'scenario', label: 'محاكي السيناريوهات', icon: SlidersHorizontal },
+  { id: 'data', label: 'حالة البيانات', icon: ShieldCheck },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
@@ -158,12 +162,14 @@ export default function App() {
       <main className="mx-auto max-w-[1500px] p-4">
         {tab === 'overview' && <MarketOverview />}
         {tab === 'scanner' && <Scanner />}
+        {tab === 'market' && <AllMarket />}
         {tab === 'watchlist' && <Watchlist />}
         {tab === 'compare' && <Compare />}
         {tab === 'macro' && <MacroHub />}
         {tab === 'risk' && <RiskCalc onSend={() => { setOpenNew(true); setTab('portfolio'); }} />}
         {tab === 'portfolio' && <Portfolio openNew={openNew} clearOpenNew={() => setOpenNew(false)} />}
         {tab === 'scenario' && <ScenarioSim />}
+        {tab === 'data' && <DataHealth />}
         <div className="mt-8"><Disclaimer /></div>
       </main>
 

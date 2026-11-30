@@ -104,6 +104,8 @@ class YahooFundamentalsProvider:
                 for k in ("eps", "bookValue", "shares", "dividendYield"):
                     if keep.get(k) is None and st.get(k) is not None:
                         keep[k] = st[k]
+                keep["financials"] = sa.income_statement(t) or keep.get("financials")
+                keep["dividends"] = sa.dividends(t) or keep.get("dividends")
                 keep["extraSource"] = "stockanalysis"
                 keep["extraAsOf"] = st.get("asOf")
                 keep.setdefault("source", "stockanalysis")

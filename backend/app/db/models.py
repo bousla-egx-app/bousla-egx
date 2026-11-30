@@ -30,6 +30,20 @@ class StockCache(Base):
     last_error: Mapped[str] = mapped_column(Text, default="")
 
 
+class MarketRow(Base):
+    """One row of the whole EGX list (about 230 names), refreshed from StockAnalysis."""
+    __tablename__ = "market_rows"
+    ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), default="")
+    price: Mapped[float] = mapped_column(Float, default=0.0)
+    change_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    market_cap: Mapped[float | None] = mapped_column(Float, nullable=True)
+    revenue: Mapped[float | None] = mapped_column(Float, nullable=True)
+    as_of: Mapped[str] = mapped_column(String(20), default="")
+    source: Mapped[str] = mapped_column(String(40), default="")
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class FundamentalsRow(Base):
     """Real fundamentals Yahoo actually provides for EGX (in practice trailing P/E and market cap)."""
     __tablename__ = "fundamentals"

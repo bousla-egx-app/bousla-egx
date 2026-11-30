@@ -183,6 +183,84 @@ class StockAnalysis:
                         continue
         return []
 
+
+    # -- whole market ------------------------------------------------------
+    def list_market(self) -> list[dict]:
+        """Every EGX stock on one page: symbol, name, market cap, price, % change, revenue."""
+        try:
+            html = self._get("", "")  # unused; keeps the throttle helper warm
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            r = self._client.get("https://stockanalysis.com/list/egyptian-stock-exchange/")
+            r.raise_for_status()
+            html = r.text
+        except Exception as e:  # noqa: BLE001
+            self.last_error = f"market list: {e}"[:200]
+            return []
+        rows = next((t for t in _tables(html) if t and t[0] and t[0][0].strip().lower() == "no."), [])
+        out = []
+        for cells in rows[1:]:
+            if len(cells) < 6:
+                continue
+            ticker = cells[1].strip().upper()
+            if not ticker or not re.match(r"^[A-Z]{2,6}$", ticker):
+                continue
+            out.append({"ticker": ticker, "name": cells[2].strip(), "marketCap": parse_number(cells[3]),
+                        "price": parse_number(cells[4]), "changePct": parse_number(cells[5]),
+                        "revenue": parse_number(cells[6]) if len(cells) > 6 else None, "source": self.name})
+        return out
+
+    # -- dividends ---------------------------------------------------------
+    def dividends(self, ticker: str) -> dict | None:
+        try:
+            html = self._get(ticker, "/dividend/")
+        except Exception:  # noqa: BLE001
+            return None
+        text = _flatten(html)
+        out: dict = {"source": self.name}
+        for label, key in (("Dividend Yield", "yield"), ("Annual Dividend", "annual"),
+                           ("Payout Frequency", "frequency"), ("Payout Ratio", "payoutRatio")):
+            m = re.search(re.escape(label) + r"\s+(\S+)", text)
+            if m:
+                out[key] = m.group(1) if key == "frequency" else parse_number(m.group(1))
+        m = re.search(r"Ex-Dividend Date\s+([A-Z][a-z]{2} \d{1,2}, \d{4})", text)
+        if m:
+            out["nextExDate"] = _iso_date(m.group(1))
+        rows = next((t for t in _tables(html) if t and t[0] and t[0][0].strip().lower().replace(" ", "").startswith("ex-div")), [])
+        hist = []
+        for cells in rows[1:]:
+            if len(cells) < 2:
+                continue
+            amount = parse_number(cells[1].split()[0]) if cells[1].split() else None
+            if amount is not None:
+                hist.append({"exDate": _iso_date(cells[0]) or cells[0], "amount": amount,
+                             "payDate": _iso_date(cells[3]) if len(cells) > 3 else None})
+        out["history"] = hist[:12]
+        return out if (hist or out.get("yield") is not None) else None
+
+    # -- financial statements ----------------------------------------------
+    def income_statement(self, ticker: str) -> dict | None:
+        try:
+            html = self._get(ticker, "/financials/")
+        except Exception:  # noqa: BLE001
+            return None
+        table = next((t for t in _tables(html) if t and t[0] and t[0][0].strip().lower() == "fiscal year"), None)
+        if not table:
+            return None
+        years = [c for c in table[0][1:]]
+        ending = [c for c in (table[1][1:] if len(table) > 1 else [])]
+        def row(prefix: str):
+            for cells in table[2:]:
+                if cells[0].strip().lower().startswith(prefix):
+                    return [parse_number(c) for c in cells[1:]]
+            return []
+        data = {"years": years, "periodEnding": ending,
+                "revenue": row("revenue"), "revenueGrowth": row("revenue growth"),
+                "netIncome": row("net income"), "eps": row("earnings per share"), "epsGrowth": row("eps growth"),
+                "source": self.name, "asOf": time.strftime("%Y-%m-%d")}
+        return data if data["revenue"] or data["netIncome"] else None
+
     # -- fundamentals -----------------------------------------------------
     def stats(self, ticker: str) -> dict | None:
         """The statistics sheet as a flat label -> value dict plus the headline numbers we use."""

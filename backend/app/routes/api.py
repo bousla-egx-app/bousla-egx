@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from .. import deps, stocks as stocks_svc, sync as sync_svc
 from ..config import get_settings
-from ..db.models import FundamentalsRow, MarketIndexRow, NewsRow, SourceHealth, StockCache
+from ..db.models import FundamentalsRow, MarketIndexRow, MarketRow, NewsRow, SourceHealth, StockCache
 from ..db.session import get_db, get_meta
+from ..db.session import session_scope as session_scope_db
 from ..engine.disclosure_analyzer import analyze
 from ..universe import BY_TICKER, UNIVERSE
 
@@ -67,6 +68,56 @@ def compare(tickers: str = "", days: int = 252, db: Session = Depends(get_db)):
     return stocks_svc.compare(db, wanted, max(5, min(days, 400)))
 
 
+@router.get("/market/all")
+def market_all(search: str = "", sort: str = "market_cap", limit: int = 400, db: Session = Depends(get_db)):
+    """Whole EGX list. Rows that are also tracked (deep analytics) carry the checked price and a verified flag."""
+    rows = list(db.scalars(select(MarketRow)))
+    cache = {c.ticker: c for c in db.scalars(select(StockCache))}
+    q = search.strip().lower()
+    out = []
+    for r in rows:
+        c = cache.get(r.ticker)
+        deep = bool(c and c.bars)
+        price = c.price if deep else r.price
+        chg = c.change_pct if deep else r.change_pct
+        if q and q not in r.ticker.lower() and q not in r.name.lower():
+            continue
+        out.append({"ticker": r.ticker, "name": r.name, "price": price, "changePct": chg,
+                    "marketCap": (c.indicators or {}).get("marketCapTv") or r.market_cap,
+                    "revenue": r.revenue, "deep": deep, "index": BY_TICKER[r.ticker]["index"] if r.ticker in BY_TICKER else None,
+                    "sector": BY_TICKER[r.ticker]["sector"] if r.ticker in BY_TICKER else None,
+                    "nameAr": BY_TICKER[r.ticker]["nameAr"] if r.ticker in BY_TICKER else None,
+                    "verified": bool(((c.indicators or {}).get("verification") or {}).get("verified")) if deep else None,
+                    "asOf": (c.last_bar_date if deep else r.as_of)})
+    key = {"market_cap": lambda x: x["marketCap"] or 0, "change": lambda x: x["changePct"] or 0,
+           "price": lambda x: x["price"] or 0, "ticker": lambda x: x["ticker"]}.get(sort, lambda x: x["marketCap"] or 0)
+    out.sort(key=key, reverse=sort != "ticker")
+    return {"count": len(out), "rows": out[:max(1, min(limit, 400))]}
+
+
+@router.get("/data/health")
+def data_health(db: Session = Depends(get_db)):
+    """Where every number comes from, when it was refreshed, and what disagrees."""
+    caches = list(db.scalars(select(StockCache)))
+    rows = []
+    for c in caches:
+        v = (c.indicators or {}).get("verification") or {}
+        rows.append({"ticker": c.ticker, "price": c.price, "asOf": c.last_bar_date, "source": c.source,
+                     "verified": v.get("verified"), "sources": v.get("sources") or [], "notes": v.get("notes") or [],
+                     "error": c.last_error or None})
+    rows.sort(key=lambda r: (bool(r["verified"]), r["ticker"]))
+    return {"session": next((r["sources"][0]["date"] for r in rows if r["sources"]), None),
+            "lastPriceSync": get_meta(db, "lastPriceSync"), "lastFundamentalsSync": get_meta(db, "lastFundamentalsSync"),
+            "lastMarketListSync": get_meta(db, "lastMarketListSync"), "lastNewsSync": get_meta(db, "lastNewsSync"),
+            "priceCheck": json.loads(get_meta(db, "priceCheck") or "null"),
+            "marketRows": len(list(db.scalars(select(MarketRow)))),
+            "tracked": len(rows), "verified": sum(1 for r in rows if r["verified"]),
+            "issues": [r for r in rows if not r["verified"] or r["error"]],
+            "sources": [{"name": h.name, "kind": h.kind, "ok": h.ok_count, "fail": h.fail_count,
+                         "lastOkAt": h.last_ok_at.isoformat() if h.last_ok_at else None, "lastError": h.last_error}
+                        for h in db.scalars(select(SourceHealth))]}
+
+
 @router.get("/stocks")
 def stocks(index: str | None = None, sector: str | None = None, search: str | None = None, db: Session = Depends(get_db)):
     return stocks_svc.list_stocks(db, index, sector, search)
@@ -76,15 +127,52 @@ def stocks(index: str | None = None, sector: str | None = None, search: str | No
 def stock_detail(ticker: str, db: Session = Depends(get_db)):
     t = ticker.upper()
     u = BY_TICKER.get(t)
-    if not u:
-        raise HTTPException(404, "ticker not in universe")
     c = db.get(StockCache, t)
+    if u is None:
+        # Not in the tracked universe: build it on demand from the same sources (cached 10 minutes).
+        mr = db.get(MarketRow, t)
+        if mr is None:
+            raise HTTPException(404, "ticker not listed")
+        u = {"ticker": t, "nameAr": mr.name, "index": "EGX", "sector": ""}
+        stale = c is None or not c.bars or (c.fetched_at and (datetime.now(timezone.utc) - c.fetched_at.replace(tzinfo=timezone.utc)).total_seconds() > 600)
+        if stale:
+            try:
+                from ..engine.indicators import compute_indicators
+                from ..providers.yahoo_client import YahooClient
+                from ..providers.stockanalysis import StockAnalysis
+                bars = YahooClient().chart(f"{t}.CA", range_="1y", interval="1d")["bars"]
+                sa = StockAnalysis()
+                q = sa.quote(t) or {}
+                if bars and q.get("price") and abs(bars[-1]["close"] / q["price"] - 1) * 100 > 5:
+                    bars = sa.history_json(t) or bars
+                if bars and q.get("price") and bars[-1].get("date") != q.get("date"):
+                    bars = bars + [{"date": q.get("date"), "open": q["price"], "high": q["price"], "low": q["price"],
+                                    "close": q["price"], "volume": 0}]
+                if len(bars) < 20:
+                    raise HTTPException(404, "no usable history for this ticker")
+                with session_scope_db() as s2:
+                    row = s2.get(StockCache, t) or StockCache(ticker=t)
+                    row.bars = bars[-260:]
+                    row.price = q.get("price") or bars[-1]["close"]
+                    row.prev_close = (q["price"] - q["change"]) if q.get("change") is not None else bars[-2]["close"]
+                    row.change_pct = q.get("changePct") or 0.0
+                    row.volume = bars[-1].get("volume") or 0.0
+                    row.indicators = compute_indicators(row.bars)
+                    row.source, row.last_bar_date, row.fetched_at, row.last_error = "on-demand", bars[-1]["date"], datetime.now(timezone.utc), ""
+                    s2.merge(row)
+                db.expire_all()
+                c = db.get(StockCache, t)
+            except HTTPException:
+                raise
+            except Exception as e:  # noqa: BLE001
+                raise HTTPException(503, f"could not load this ticker now: {e}") from e
     if c is None or not c.bars:
         raise HTTPException(404, "no market data cached for this ticker yet")
-    from ..db.models import FundamentalsRow
     f = db.get(FundamentalsRow, t)
     d = stocks_svc.stock_dict(u, c, f.data if f else None)
     d["bars"] = c.bars
+    d["financials"] = (f.data or {}).get("financials") if f else None
+    d["dividends"] = (f.data or {}).get("dividends") if f else None
     d["news"] = [stocks_svc.news_dict(n) for n in db.scalars(
         select(NewsRow).where(NewsRow.ticker == t).order_by(NewsRow.date.desc(), NewsRow.created_at.desc()))]
     return d

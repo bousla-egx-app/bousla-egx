@@ -16,6 +16,19 @@ export interface SeriesPoint { date: string; value: number }
 export interface MarketSeries { points: SeriesPoint[]; changePct: number | null; coverage: number; label?: string }
 export interface CompareSeries { ticker: string; nameAr: string; sector: string; points: SeriesPoint[]; changePct: number }
 export interface ComparePayload { series: CompareSeries[]; market: MarketSeries | null; days: number }
+export interface MarketRowDto {
+  ticker: string; name: string; price: number; changePct: number; marketCap: number | null; revenue: number | null;
+  deep: boolean; index: string | null; sector: string | null; nameAr: string | null; verified: boolean | null; asOf: string;
+}
+export interface MarketAll { count: number; rows: MarketRowDto[] }
+export interface SourceCheck { name: string; price: number; date: string; ok?: boolean }
+export interface DataHealth {
+  session: string | null; lastPriceSync: string | null; lastFundamentalsSync: string | null; lastMarketListSync: string | null; lastNewsSync: string | null;
+  priceCheck: { session: string; tickers: number; verified: number; unverified: number; historyRebuilt: string[]; tvRows: number; tvError: string } | null;
+  marketRows: number; tracked: number; verified: number;
+  issues: { ticker: string; price: number; asOf: string; source: string; verified: boolean | null; sources: SourceCheck[]; notes: string[]; error: string | null }[];
+  sources: { name: string; kind: string; ok: number; fail: number; lastOkAt: string | null; lastError: string }[];
+}
 
 async function call<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const ctl = new AbortController();
@@ -45,6 +58,8 @@ export const api = {
   marketSeries: (days = 120) => call<MarketSeries>(`/api/market/series?days=${days}`, { timeoutMs: 15000 }),
   compare: (tickers: string[], days = 252) =>
     call<ComparePayload>(`/api/compare?tickers=${encodeURIComponent(tickers.join(','))}&days=${days}`, { timeoutMs: 20000 }),
+  marketAll: (search = '', sort = 'market_cap') => call<MarketAll>(`/api/market/all?search=${encodeURIComponent(search)}&sort=${sort}`, { timeoutMs: 20000 }),
+  dataHealth: () => call<DataHealth>('/api/data/health', { timeoutMs: 20000 }),
   syncNow: () => call<Record<string, unknown>>('/api/sync/now', { method: 'POST', timeoutMs: 90000 }),
   analyze: (b: { ticker: string; title: string; rawText: string; source: string }) =>
     call<NewsItem & { analysis: { direction: string; keyMetric: string; valuationImpact: string; impact: number; mode?: string } }>('/api/disclosures/analyze', { method: 'POST', body: JSON.stringify(b), timeoutMs: 45000 }),

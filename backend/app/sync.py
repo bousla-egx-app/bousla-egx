@@ -11,7 +11,7 @@ from sqlalchemy import delete, select
 
 from . import deps
 from .config import get_settings
-from .db.models import FundamentalsRow, MacroNewsRow, MacroQuoteRow, MarketIndexRow, NewsRow, StockCache, utcnow
+from .db.models import FundamentalsRow, MacroNewsRow, MacroQuoteRow, MarketIndexRow, MarketRow, NewsRow, StockCache, utcnow
 from .db.session import get_meta, record_health, session_scope, set_meta
 from .engine.disclosure_analyzer import analyze_local
 from .engine.indicators import compute_indicators
@@ -96,6 +96,28 @@ def sync_prices(provider=None) -> dict:
         with session_scope() as s:
             set_meta(s, "priceCheck", json.dumps(recon_report))
     return {"live": live, "fallback": cached, "check": recon_report, "errors": {k: v for k, v in list(errors.items())[:10]}}
+
+
+def sync_market_list() -> dict:
+    """The whole EGX list in one request; the wide screener reads this table."""
+    from .providers.stockanalysis import StockAnalysis
+    rows = StockAnalysis().list_market()
+    if not rows:
+        return {"rows": 0, "error": "market list unavailable"}
+    as_of = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    with session_scope() as s:
+        for r in rows:
+            row = s.get(MarketRow, r["ticker"]) or MarketRow(ticker=r["ticker"])
+            row.name = r["name"][:160]
+            row.price = r["price"] or 0.0
+            row.change_pct = r["changePct"] or 0.0
+            row.market_cap = r["marketCap"]
+            row.revenue = r.get("revenue")
+            row.as_of, row.source, row.fetched_at = as_of, r["source"], utcnow()
+            s.merge(row)
+        record_health(s, "stockanalysis-list", "market", True, "")
+        set_meta(s, "lastMarketListSync", _iso())
+    return {"rows": len(rows), "asOf": as_of}
 
 
 def sync_fundamentals(fp=None) -> dict:
@@ -227,6 +249,11 @@ def run_sync(kind: str = "all") -> dict:
                 out["fundamentals"] = sync_fundamentals()
         if kind in ("prices", "all"):
             out["indices"] = sync_indices()
+            try:
+                out["marketList"] = sync_market_list()
+            except Exception as e:  # noqa: BLE001
+                log.warning("market list sync failed: %s", e)
+                out["marketList"] = {"error": str(e)[:120]}
         if kind in ("news", "all"):
             out["macro"] = sync_macro()
             out["news"] = sync_news()
