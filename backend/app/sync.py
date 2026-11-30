@@ -1,6 +1,7 @@
 """Sync jobs: prices (+indicators), news, macro. Each keeps the last cached data when a source fails."""
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -33,6 +34,20 @@ def sync_prices(provider=None) -> dict:
         bars, errors = provider.fetch_histories(tickers)
     except Exception as e:  # noqa: BLE001
         bars, errors = {}, {t: f"provider failed: {e}" for t in tickers}
+    quotes: dict = {}
+    recon_report: dict = {}
+    from .providers.market_data import YahooFinanceEGXProvider
+    if isinstance(provider, YahooFinanceEGXProvider) and get_settings().price_crosscheck:
+        try:
+            from .providers.verified import reconcile
+            rec = reconcile(tickers, bars, errors)
+            quotes, recon_report = rec["quotes"], rec["report"]
+            for t, rb in rec["bars"].items():
+                if len(rb) >= 20:
+                    bars[t] = rb[-260:]
+                    errors.pop(t, None)
+        except Exception as e:  # noqa: BLE001
+            log.warning("price reconciliation failed, using yahoo only: %s", e)
     live, cached = 0, 0
     with session_scope() as s:
         for t in tickers:
@@ -49,7 +64,19 @@ def sync_prices(provider=None) -> dict:
                 row.change_pct = round((last["close"] / prev["close"] - 1) * 100, 2) if prev["close"] else 0.0
                 row.volume = last["volume"]
                 row.indicators = compute_indicators(b)
-                row.source = provider.name
+                q = quotes.get(t)
+                if q and q.get("price"):
+                    row.price = q["price"]
+                    if q.get("prevClose"):
+                        row.prev_close = q["prevClose"]
+                    if q.get("changePct") is not None:
+                        row.change_pct = q["changePct"]
+                    if q.get("volume") is not None:
+                        row.volume = q["volume"]
+                    row.indicators = {**row.indicators, "marketCapTv": q.get("marketCap"), "verification": {k: q[k] for k in (
+                        "sources", "verified", "maxDeviation", "yahooCheck", "historyFrom", "notes", "sessionDate")}}
+                    row.source = "tradingview+yahoo+stockanalysis"
+                row.source = row.source if (quotes.get(t) or {}).get("price") else provider.name
                 row.last_bar_date = last["date"]
                 row.fetched_at = utcnow()
                 row.last_error = ""
@@ -65,7 +92,10 @@ def sync_prices(provider=None) -> dict:
         if ok:
             set_meta(s, "lastPriceSync", _iso())
         set_meta(s, "lastPriceSyncAttempt", _iso())
-    return {"live": live, "fallback": cached, "errors": {k: v for k, v in list(errors.items())[:10]}}
+    if recon_report:
+        with session_scope() as s:
+            set_meta(s, "priceCheck", json.dumps(recon_report))
+    return {"live": live, "fallback": cached, "check": recon_report, "errors": {k: v for k, v in list(errors.items())[:10]}}
 
 
 def sync_fundamentals(fp=None) -> dict:

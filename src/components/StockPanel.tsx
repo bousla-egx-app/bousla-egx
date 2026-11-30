@@ -189,8 +189,26 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                   {stat('القيمة السوقية', s.marketCap ? `${fmt(s.marketCap / 1e9, 1)} مليار` : 'غير متاح')}
                   {stat('ATR 14', s.atr14 == null ? '—' : fmt(s.atr14), 'تقلب يومي')}
                   {stat('التقلب السنوي', s.volatility20 == null ? '—' : `${fmt(s.volatility20, 0)}%`)}
-                  {stat('ROE / ديون', 'غير متاح', 'غير متوفر مجانا')}
+                  {stat('ROE', s.roe == null ? 'غير متاح' : `${fmt(s.roe, 1)}%`, 'عائد على حقوق الملكية')}
+                  {stat('الدين/حقوق الملكية', s.debtToEquity == null ? 'غير متاح' : fmt(s.debtToEquity, 2))}
+                  {stat('هامش صافي الربح', s.profitMargin == null ? 'غير متاح' : `${fmt(s.profitMargin, 1)}%`)}
+                  {stat('توزيعات / عائد', s.dividendYield == null ? 'غير متاح' : `${fmt(s.dividendYield, 2)}%`, s.payoutRatio != null ? `نسبة التوزيع ${fmt(s.payoutRatio, 0)}%` : undefined)}
+                  {stat('بيتا', s.beta == null ? 'غير متاح' : fmt(s.beta, 2))}
+                  {stat('هدف المحللين', s.priceTarget == null ? 'غير متاح' : fmt(s.priceTarget), s.priceTargetUpside != null ? `${fmtPct(s.priceTargetUpside, 1)} · ${s.analystConsensus ?? ''} (${s.analystCount ?? '?'})` : undefined)}
                 </div>
+                {s.verification && (
+                  <div className="mt-3 rounded-lg border border-ink-600/50 bg-ink-900/50 p-2 text-[11px] leading-5 text-slate-400">
+                    <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-200">
+                      <span className={s.verification.verified ? 'text-emerald-400' : 'text-amber-400'}>{s.verification.verified ? '✔ السعر متطابق بين المصادر' : '⚠ السعر من مصدر واحد أو فيه فرق'}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                      {s.verification.sources.map((x) => (
+                        <span key={x.name}>{x.name === 'tradingview' ? 'TradingView' : x.name === 'yahoo' ? 'Yahoo' : 'StockAnalysis'}: <b className="num text-slate-200">{fmt(x.price)}</b> <span className="num text-slate-500">{x.date}</span></span>
+                      ))}
+                    </div>
+                    {s.verification.notes.length > 0 && <div className="mt-1 text-amber-300/80">{s.verification.notes.join(' · ')}</div>}
+                  </div>
+                )}
                 {s.fundamentalsSource && s.fundamentalsSource !== 'none' && (
                   <p className="mt-2 text-[11px] leading-5 text-slate-500">
                     ربحية السهم والقيمة الدفترية من {s.fundamentalsSource}، والمضاعفات محسوبة على سعر اليوم.

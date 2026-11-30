@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["SYNC_ON_STARTUP"] = "false"
+os.environ["PRICE_CROSSCHECK"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient

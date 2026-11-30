@@ -43,6 +43,7 @@ def health(db: Session = Depends(get_db)):
         "syncStatus": get_meta(db, "syncStatus", "idle"),
         "liveTickers": live, "cachedTickers": cached, "unavailableTickers": len(UNIVERSE) - live - cached, "totalTickers": len(UNIVERSE),
         "llmEnabled": st.llm_enabled, "sources": sources,
+        "priceCheck": json.loads(get_meta(db, "priceCheck") or "null"),
         "fundamentalsTickers": pe_count, "epsTickers": pe_count,
         "index": {"key": "egx30", "price": idx.price, "changePct": idx.change_pct, "asOf": idx.as_of} if idx else None,
     }

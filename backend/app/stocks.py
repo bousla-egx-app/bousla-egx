@@ -34,10 +34,16 @@ def stock_dict(u: dict, c: StockCache, fund: dict | None = None) -> dict:
     # so a stale Yahoo quote can never make P/E or P/B wrong.
     eps = fund.get("eps")
     book = fund.get("bookValue")
+    # Yahoo's feed for this symbol was found frozen/wrong (see verification): its EPS/book are in the
+    # same broken data set, so multiples built on them would be fiction. Hide rather than guess.
+    broken = any("frozen" in n for n in ((ind.get("verification") or {}).get("notes") or []))
+    if broken and fund.get("extraSource") != "stockanalysis":
+        eps = book = None
+        fund = {k: v for k, v in fund.items() if k not in ("pe", "eps", "bookValue", "shares", "dividendYield")}
     shares = fund.get("shares")
-    pe = fund.get("pe") if fund.get("pe") is not None else (round(price / eps, 2) if eps and eps > 0 and price else None)
+    pe = round(price / eps, 2) if eps and eps > 0 and price else fund.get("pe")
     pb = round(price / book, 2) if book and book > 0 and price else None
-    market_cap = fund.get("marketCap") if fund.get("marketCap") is not None else (round(shares * price) if shares else None)
+    market_cap = ind.get("marketCapTv") or (fund.get("marketCap") if fund.get("marketCap") is not None else (round(shares * price) if shares else None))
 
     return {
         "ticker": u["ticker"], "nameAr": u["nameAr"], "index": u["index"], "sector": u["sector"],
@@ -45,7 +51,12 @@ def stock_dict(u: dict, c: StockCache, fund: dict | None = None) -> dict:
         "avgVolume20": ind.get("avgVolume20") or c.volume, "volumeSpikeRatio": ind.get("volumeSpikeRatio"),
         "pe": pe, "pb": pb, "eps": eps, "dividendYield": fund.get("dividendYield"), "marketCap": market_cap,
         # Yahoo has no ROE / debt / growth for EGX. Null, never invented.
-        "revenueGrowth": None, "debtToEquity": None, "roe": None,
+        "revenueGrowth": fund.get("revenueGrowthForecast3y"), "debtToEquity": fund.get("debtToEquity"), "roe": fund.get("roe"),
+        "roa": fund.get("roa"), "profitMargin": fund.get("profitMargin"), "operatingMargin": fund.get("operatingMargin"),
+        "payoutRatio": fund.get("payoutRatio"), "priceTarget": fund.get("priceTarget"), "priceTargetUpside": fund.get("priceTargetUpside"),
+        "analystConsensus": fund.get("analystConsensus"), "analystCount": fund.get("analystCount"), "beta": fund.get("beta"),
+        "epsGrowthForecast": fund.get("epsGrowthForecast3y"), "forwardPe": fund.get("forwardPe"),
+        "earningsDate": fund.get("earningsDate"), "exDividendDate": fund.get("exDividendDate"),
         "rsi": rsi, "ma20": ma20, "ma50": ma50, "ma100": ind.get("ma100"), "ma200": ind.get("ma200"),
         "ema20": ind.get("ema20"), "support": support, "resistance": resistance,
         "target": target, "stopLoss": stop,
@@ -60,6 +71,7 @@ def stock_dict(u: dict, c: StockCache, fund: dict | None = None) -> dict:
         "eventLabel": None, "eventDate": None,
         "dataSource": "live" if not c.last_error else "cached",
         "provider": c.source, "lastBarDate": c.last_bar_date,
+        "verification": ind.get("verification"),
         "fetchedAt": c.fetched_at.isoformat() if c.fetched_at else None,
         "fundamentalsSource": _fund_source_label(fund, eps, book),
         "fundamentalsAsOf": fund.get("asOf"),

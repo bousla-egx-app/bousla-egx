@@ -81,6 +81,37 @@ class YahooFundamentalsProvider:
                 d = snap.get(t)
                 if d:
                     out[t] = d
+        # Overlay: ROE, debt/equity, margins, dividends, analyst targets from StockAnalysis (Yahoo has none for EGX).
+        try:
+            from ..config import get_settings
+            if not get_settings().price_crosscheck or not isinstance(self.client, YahooClient):
+                raise RuntimeError('overlay disabled')
+            from .stockanalysis import StockAnalysis
+            sa = StockAnalysis()
+            extra_n = 0
+            for t in tickers:
+                st = sa.stats(t)
+                if not st:
+                    continue
+                base = out.get(t) or {}
+                keep = {k: base[k] for k in base}
+                for k in ("roe", "roa", "debtToEquity", "currentRatio", "profitMargin", "operatingMargin", "grossMargin",
+                          "payoutRatio", "dividendPerShare", "priceTarget", "priceTargetUpside", "analystConsensus",
+                          "analystCount", "revenueGrowthForecast3y", "epsGrowthForecast3y", "beta", "revenue", "netIncome",
+                          "forwardPe", "peg", "ps", "earningsDate", "exDividendDate", "freeCashFlow", "netCash"):
+                    if k in st:
+                        keep[k] = st[k]
+                for k in ("eps", "bookValue", "shares", "dividendYield"):
+                    if keep.get(k) is None and st.get(k) is not None:
+                        keep[k] = st[k]
+                keep["extraSource"] = "stockanalysis"
+                keep["extraAsOf"] = st.get("asOf")
+                keep.setdefault("source", "stockanalysis")
+                out[t] = keep
+                extra_n += 1
+            log.info("fundamentals overlay from stockanalysis: %d symbols", extra_n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("stockanalysis overlay failed: %s", e)
         for t in tickers:
             if t not in out:
                 errors[t] = f"no fundamentals (yahoo: {yahoo_err[:60] or 'empty'}; tradingview: {tv_err[:60] or 'empty'})"

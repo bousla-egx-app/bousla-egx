@@ -44,6 +44,13 @@ export interface Stock {
   /** Where the EPS / book value came from (live Yahoo, TradingView, or the dated snapshot). */
   fundamentalsSource?: string;
   fundamentalsAsOf?: string | null;
+  roa?: number | null; profitMargin?: number | null; operatingMargin?: number | null; payoutRatio?: number | null;
+  priceTarget?: number | null; priceTargetUpside?: number | null; analystConsensus?: string | null; analystCount?: number | null;
+  beta?: number | null; epsGrowthForecast?: number | null; forwardPe?: number | null; earningsDate?: string | null; exDividendDate?: string | null;
+  verification?: {
+    sources: { name: string; price: number; date: string; ok?: boolean }[];
+    verified: boolean; maxDeviation: number | null; yahooCheck: string; historyFrom: string; notes: string[]; sessionDate: string;
+  } | null;
   dividendYield?: number | null;
   ma100?: number | null;
   ma200?: number | null;
