@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Bar } from '../types';
 import { fmt, fmtInt, fmtPct } from '../utils/format';
 import { computeFib } from '../engine/fibonacci';
+import { heikinAshi, macdSeries, resample, rsiSeries, supportResistance, type Tf } from '../engine/ta';
+import { detectPatterns } from '../engine/patterns';
 
 type Range = '1M' | '3M' | '6M' | '1Y';
 const RANGE_DAYS: Record<Range, number> = { '1M': 22, '3M': 66, '6M': 132, '1Y': 252 };
@@ -39,7 +41,7 @@ const dayLabel = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 };
 
-export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; height?: number }) {
+export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar[]; height?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(320);
   const [range, setRange] = useState<Range>('6M');
@@ -47,6 +49,13 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
   const [bb, setBb] = useState(false);
   const [fibOn, setFibOn] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
+  const [tf, setTf] = useState<Tf>('D');
+  const [ha, setHa] = useState(false);
+  const [sr, setSr] = useState(false);
+  const [pat, setPat] = useState(false);
+  const [sub, setSub] = useState<'none' | 'rsi' | 'macd'>('none');
+  const baseBars = useMemo(() => resample(rawBars, tf), [rawBars, tf]);
+  const bars = useMemo(() => (ha ? heikinAshi(baseBars) : baseBars), [baseBars, ha]);
 
   useEffect(() => {
     const el = wrap.current;
@@ -59,7 +68,7 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
     return () => ro.disconnect();
   }, []);
 
-  const n = RANGE_DAYS[range];
+  const n = Math.max(12, Math.round(RANGE_DAYS[range] / (tf === 'W' ? 5 : tf === 'M' ? 21 : 1)));
   const offset = Math.max(0, bars.length - n);
   const data = useMemo(() => bars.slice(offset), [bars, offset]);
   const closesAll = useMemo(() => bars.map((b) => b.close), [bars]);
@@ -72,10 +81,19 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
     return { ma20: s20, ma50: s50, ma200: s200, bbUpper: b.upper.slice(offset), bbLower: b.lower.slice(offset) };
   }, [closesAll, offset]);
 
+  const levels = useMemo(() => (sr ? supportResistance(data) : []), [sr, data]);
+  const patterns = useMemo(() => (pat ? detectPatterns(baseBars.slice(offset)).slice(-12) : []), [pat, baseBars, offset]);
+  const subData = useMemo(() => {
+    if (sub === 'rsi') return { rsi: rsiSeries(closesAll).slice(offset) };
+    if (sub === 'macd') { const m = macdSeries(closesAll); return { macd: m.macd.slice(offset), signal: m.signal.slice(offset), hist: m.hist.slice(offset) }; }
+    return null;
+  }, [sub, closesAll, offset]);
   const fib = useMemo(() => (fibOn ? computeFib(data, data.length) : null), [fibOn, data]);
   const padL = 6, padR = 62, padT = 10;
   const priceH = Math.max(120, height * 0.76);
   const volH = Math.max(40, height * 0.16);
+  const subH = sub === 'none' ? 0 : 84;
+  const svgH = height + subH;
   const innerW = Math.max(120, w - padL - padR);
   const step = data.length ? innerW / data.length : innerW;
 
@@ -138,11 +156,22 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
             style={ma[k] ? { background: color } : undefined}>{label}</button>
         ))}
         <button onClick={() => setFibOn(!fibOn)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${fibOn ? 'border-amber-400/60 bg-amber-500/20 text-amber-200' : 'border-ink-600 text-slate-400'}`}>فيبوناتشي</button>
+        <div className="flex overflow-hidden rounded-lg border border-ink-600">
+          {([['D', 'يومي'], ['W', 'أسبوعي'], ['M', 'شهري']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setTf(k)} className={`px-2 py-1 text-[11px] font-semibold ${tf === k ? 'bg-sky-600/30 text-sky-200' : 'text-slate-300 hover:bg-ink-700'}`}>{l}</button>
+          ))}
+        </div>
+        {([['ha', 'Heikin Ashi', ha, () => setHa(!ha)], ['sr', 'دعم/مقاومة', sr, () => setSr(!sr)], ['pat', 'أنماط الشموع', pat, () => setPat(!pat)]] as const).map(([k, l, on, fn]) => (
+          <button key={k} onClick={fn} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${on ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200' : 'border-ink-600 text-slate-400'}`}>{l}</button>
+        ))}
+        {(['rsi', 'macd'] as const).map((k) => (
+          <button key={k} onClick={() => setSub(sub === k ? 'none' : k)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${sub === k ? 'border-violet-400/60 bg-violet-500/20 text-violet-200' : 'border-ink-600 text-slate-400'}`}>{k.toUpperCase()}</button>
+        ))}
         <button onClick={() => setBb(!bb)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${bb ? 'border-sky-400/60 bg-sky-500/20 text-sky-200' : 'border-ink-600 text-slate-400'}`}>Bollinger</button>
         {last && <span className="ms-auto text-[11px] text-slate-500">آخر شمعة: <span className="num">{last.date}</span></span>}
       </div>
 
-      <svg width={Math.max(240, w)} height={height} style={{ maxWidth: '100%', display: 'block' }} onMouseMove={(e) => onMove(e.clientX)} onTouchMove={(e) => onMove(e.touches[0].clientX)} role="img" aria-label="شارت الشموع اليابانية">
+      <svg width={Math.max(240, w)} height={svgH} style={{ maxWidth: '100%', display: 'block' }} onMouseMove={(e) => onMove(e.clientX)} onTouchMove={(e) => onMove(e.touches[0].clientX)} role="img" aria-label="شارت الشموع اليابانية">
         {gridVals.map((v) => (
           <g key={v}>
             <line x1={padL} x2={w - padR} y1={y(v)} y2={y(v)} stroke="#1b2742" strokeDasharray="3 4" />
@@ -166,6 +195,12 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
             </g>
           );
         })}
+        {levels.map((l) => (
+          <g key={`sr${l.kind}${l.price}`} pointerEvents="none">
+            <line x1={padL} x2={w - padR} y1={y(l.price)} y2={y(l.price)} stroke={l.kind === 'support' ? '#22c55e' : '#ef4444'} strokeWidth={1} strokeDasharray="8 4" opacity={0.7} />
+            <text x={w - padR - 3} y={y(l.price) - 3} textAnchor="end" fill={l.kind === 'support' ? '#4ade80' : '#f87171'} fontSize={9.5} fontWeight={600}>{l.kind === 'support' ? 'دعم' : 'مقاومة'} {fmt(l.price, 2)} ({l.touches}x)</text>
+          </g>
+        ))}
         {data.map((b, i) => {
           const up = b.close >= b.open;
           const color = up ? '#10b981' : '#f43f5e';
@@ -179,6 +214,12 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
             </g>
           );
         })}
+        {patterns.map((p) => (
+          <g key={`p${p.i}${p.name}`} pointerEvents="none">
+            <title>{p.name}: {p.note}</title>
+            <circle cx={x(p.i)} cy={p.kind === 'bear' ? y(data[p.i].high) - 8 : y(data[p.i].low) + 8} r={4.5} fill={p.kind === 'bull' ? '#22c55e' : p.kind === 'bear' ? '#ef4444' : '#94a3b8'} stroke="#0b1220" />
+          </g>
+        ))}
         {ma.ma20 && <path d={path(series.ma20)} fill="none" stroke="#38bdf8" strokeWidth={1.4} />}
         {ma.ma50 && <path d={path(series.ma50)} fill="none" stroke="#f59e0b" strokeWidth={1.4} />}
         {ma.ma200 && <path d={path(series.ma200)} fill="none" stroke="#a78bfa" strokeWidth={1.4} />}
@@ -198,13 +239,38 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
           </g>
         )}
 
+        {subData && (() => {
+          const top = height + 6, h = subH - 12;
+          const line = (arr: (number | null)[], yy: (v: number) => number) => { let d = '', o = false; arr.forEach((v, i) => { if (v == null) { o = false; return; } d += `${o ? 'L' : 'M'}${x(i).toFixed(1)},${yy(v).toFixed(1)} `; o = true; }); return d; };
+          if (subData.rsi) {
+            const yy = (v: number) => top + (1 - v / 100) * h;
+            const lastR = [...subData.rsi].reverse().find((v) => v != null);
+            return (<g pointerEvents="none">
+              {[30, 70].map((v) => <line key={v} x1={padL} x2={w - padR} y1={yy(v)} y2={yy(v)} stroke="#475569" strokeDasharray="3 4" />)}
+              <path d={line(subData.rsi, yy)} fill="none" stroke="#a78bfa" strokeWidth={1.4} />
+              <text x={padL + 3} y={top + 10} fill="#a78bfa" fontSize={10} fontWeight={700}>RSI 14 {lastR != null ? fmt(lastR as number, 1) : ''}</text>
+              <text x={w - padR + 6} y={yy(70) + 3} fill="#7c8aa5" fontSize={9}>70</text><text x={w - padR + 6} y={yy(30) + 3} fill="#7c8aa5" fontSize={9}>30</text>
+            </g>);
+          }
+          const all = [...(subData.macd ?? []), ...(subData.signal ?? []), ...(subData.hist ?? [])].filter((v): v is number => v != null);
+          const m = Math.max(0.0001, ...all.map(Math.abs));
+          const yy = (v: number) => top + (1 - (v + m) / (2 * m)) * h;
+          const bw = Math.max(1, Math.min(10, step * 0.5));
+          return (<g pointerEvents="none">
+            <line x1={padL} x2={w - padR} y1={yy(0)} y2={yy(0)} stroke="#475569" strokeDasharray="3 4" />
+            {(subData.hist ?? []).map((v, i) => v == null ? null : <rect key={i} x={x(i) - bw / 2} y={Math.min(yy(0), yy(v))} width={bw} height={Math.max(0.5, Math.abs(yy(v) - yy(0)))} fill={v >= 0 ? '#10b98199' : '#f43f5e99'} />)}
+            <path d={line(subData.macd ?? [], yy)} fill="none" stroke="#38bdf8" strokeWidth={1.3} />
+            <path d={line(subData.signal ?? [], yy)} fill="none" stroke="#f59e0b" strokeWidth={1.3} />
+            <text x={padL + 3} y={top + 10} fill="#38bdf8" fontSize={10} fontWeight={700}>MACD 12,26,9</text>
+          </g>);
+        })()}
         {dateTicks.map((i) => (
           <text key={`d${i}`} x={x(i)} y={height - 6} fill="#7c8aa5" fontSize={10} textAnchor={i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'}>{dayLabel(data[i].date)}</text>
         ))}
 
         {hover != null && hoverBar && (
           <g pointerEvents="none">
-            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={priceH + 8 + volH} stroke="#94a3b8" strokeDasharray="3 3" opacity={0.6} />
+            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={height - 14} stroke="#94a3b8" strokeDasharray="3 3" opacity={0.6} />
             <line x1={padL} x2={w - padR} y1={y(hoverBar.close)} y2={y(hoverBar.close)} stroke="#94a3b8" strokeDasharray="3 3" opacity={0.4} />
             <circle cx={x(hover)} cy={y(hoverBar.close)} r={3} fill="#e2e8f0" />
           </g>
