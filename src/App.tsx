@@ -16,6 +16,7 @@ import Compare from './components/Compare';
 import AllMarket from './components/AllMarket';
 import DataHealth from './components/DataHealth';
 import Calendar from './components/Calendar';
+import WarmupBanner from './components/WarmupBanner';
 import { Disclaimer, Modal, TickerChip } from './components/ui';
 import { fmt, fmtPct, signClass } from './utils/format';
 
@@ -184,6 +185,7 @@ export default function App() {
       </header>
 
       <TickerTape />
+      <WarmupBanner />
 
       <main className="mx-auto max-w-[1500px] p-4">
         {tab === 'overview' && <MarketOverview />}

@@ -141,10 +141,13 @@ def stock_detail(ticker: str, db: Session = Depends(get_db)):
                 from ..engine.indicators import compute_indicators
                 from ..providers.yahoo_client import YahooClient
                 from ..providers.stockanalysis import StockAnalysis
-                bars = YahooClient().chart(f"{t}.CA", range_="1y", interval="1d")["bars"]
                 sa = StockAnalysis()
+                try:
+                    bars = YahooClient().chart(f"{t}.CA", range_="1y", interval="1d")["bars"]
+                except Exception:  # noqa: BLE001  Yahoo does not list every EGX symbol
+                    bars = []
                 q = sa.quote(t) or {}
-                if bars and q.get("price") and abs(bars[-1]["close"] / q["price"] - 1) * 100 > 5:
+                if (not bars) or (q.get("price") and abs(bars[-1]["close"] / q["price"] - 1) * 100 > 5):
                     bars = sa.history_json(t) or bars
                 if bars and q.get("price") and bars[-1].get("date") != q.get("date"):
                     bars = bars + [{"date": q.get("date"), "open": q["price"], "high": q["price"], "low": q["price"],
@@ -161,6 +164,17 @@ def stock_detail(ticker: str, db: Session = Depends(get_db)):
                     row.indicators = compute_indicators(row.bars)
                     row.source, row.last_bar_date, row.fetched_at, row.last_error = "on-demand", bars[-1]["date"], datetime.now(timezone.utc), ""
                     s2.merge(row)
+                try:
+                    from ..providers.fundamentals_provider import sa_overlay
+                    merged = sa_overlay(sa, t, ((db.get(FundamentalsRow, t) or FundamentalsRow(ticker=t)).data or {}))
+                    if merged:
+                        with session_scope_db() as s3:
+                            fr = s3.get(FundamentalsRow, t) or FundamentalsRow(ticker=t)
+                            fr.data = merged
+                            fr.fetched_at = datetime.now(timezone.utc)
+                            s3.merge(fr)
+                except Exception:  # noqa: BLE001  fundamentals are optional for on-demand tickers
+                    pass
                 db.expire_all()
                 c = db.get(StockCache, t)
             except HTTPException:

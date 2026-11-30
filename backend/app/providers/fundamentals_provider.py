@@ -37,6 +37,32 @@ def _num(v):
     return float(v) if isinstance(v, (int, float)) and v == v else None
 
 
+
+_OVERLAY_KEYS = ("roe", "roa", "debtToEquity", "currentRatio", "profitMargin", "operatingMargin", "grossMargin",
+                 "payoutRatio", "dividendPerShare", "priceTarget", "priceTargetUpside", "analystConsensus",
+                 "analystCount", "revenueGrowthForecast3y", "epsGrowthForecast3y", "beta", "revenue", "netIncome",
+                 "forwardPe", "peg", "ps", "earningsDate", "exDividendDate", "freeCashFlow", "netCash")
+
+
+def sa_overlay(sa, t: str, base: dict | None) -> dict | None:
+    """Merge StockAnalysis stats, income statement and dividends into a fundamentals dict (None when no stats)."""
+    st = sa.stats(t)
+    if not st:
+        return None
+    keep = dict(base or {})
+    for k in _OVERLAY_KEYS:
+        if k in st:
+            keep[k] = st[k]
+    for k in ("eps", "bookValue", "shares", "dividendYield"):
+        if keep.get(k) is None and st.get(k) is not None:
+            keep[k] = st[k]
+    keep["financials"] = sa.income_statement(t) or keep.get("financials")
+    keep["dividends"] = sa.dividends(t) or keep.get("dividends")
+    keep["extraSource"] = "stockanalysis"
+    keep["extraAsOf"] = st.get("asOf")
+    keep.setdefault("source", "stockanalysis")
+    return keep
+
 class YahooFundamentalsProvider:
     name = "yahoo-fundamentals"
 
@@ -90,27 +116,10 @@ class YahooFundamentalsProvider:
             sa = StockAnalysis()
             extra_n = 0
             for t in tickers:
-                st = sa.stats(t)
-                if not st:
-                    continue
-                base = out.get(t) or {}
-                keep = {k: base[k] for k in base}
-                for k in ("roe", "roa", "debtToEquity", "currentRatio", "profitMargin", "operatingMargin", "grossMargin",
-                          "payoutRatio", "dividendPerShare", "priceTarget", "priceTargetUpside", "analystConsensus",
-                          "analystCount", "revenueGrowthForecast3y", "epsGrowthForecast3y", "beta", "revenue", "netIncome",
-                          "forwardPe", "peg", "ps", "earningsDate", "exDividendDate", "freeCashFlow", "netCash"):
-                    if k in st:
-                        keep[k] = st[k]
-                for k in ("eps", "bookValue", "shares", "dividendYield"):
-                    if keep.get(k) is None and st.get(k) is not None:
-                        keep[k] = st[k]
-                keep["financials"] = sa.income_statement(t) or keep.get("financials")
-                keep["dividends"] = sa.dividends(t) or keep.get("dividends")
-                keep["extraSource"] = "stockanalysis"
-                keep["extraAsOf"] = st.get("asOf")
-                keep.setdefault("source", "stockanalysis")
-                out[t] = keep
-                extra_n += 1
+                merged = sa_overlay(sa, t, out.get(t))
+                if merged:
+                    out[t] = merged
+                    extra_n += 1
             log.info("fundamentals overlay from stockanalysis: %d symbols", extra_n)
         except Exception as e:  # noqa: BLE001
             log.warning("stockanalysis overlay failed: %s", e)
