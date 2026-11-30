@@ -230,7 +230,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead className="text-[11px] text-slate-400">
-                        <tr><th className="p-1.5 text-start">البند</th>{detail.financials.years.map((y) => <th key={y} className="num p-1.5 text-end">{y}</th>)}</tr>
+                        <tr><th className="p-1.5 text-start">البند</th>{detail.financials.years.map((y) => <th key={y} className="tabular-nums p-1.5 text-end">{y}</th>)}</tr>
                       </thead>
                       <tbody>
                         {([['الإيرادات', detail.financials.revenue], ['صافي الربح', detail.financials.netIncome], ['ربحية السهم', detail.financials.eps]] as const).map(([label, row]) =>
@@ -238,7 +238,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                             <tr key={label} className="border-t border-ink-700/60">
                               <td className="p-1.5 text-slate-300">{label}</td>
                               {row.map((v, i) => (
-                                <td key={i} className="num p-1.5 text-end text-slate-100">{v == null ? '—' : label === 'ربحية السهم' ? fmt(v) : fmt(v, 0)}</td>
+                                <td key={i} className="tabular-nums p-1.5 text-end text-slate-100">{v == null ? '—' : label === 'ربحية السهم' ? fmt(v) : fmt(v, 0)}</td>
                               ))}
                             </tr>
                           ) : null,
@@ -263,9 +263,9 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                       <tbody>
                         {detail.dividends.history.map((d) => (
                           <tr key={d.exDate} className="border-t border-ink-700/60">
-                            <td className="num p-1.5 text-slate-300">{d.exDate}</td>
-                            <td className="num p-1.5 text-end text-slate-100">{fmt(d.amount, 3)}</td>
-                            <td className="num p-1.5 text-end text-slate-400">{d.payDate ?? '—'}</td>
+                            <td className="tabular-nums p-1.5 text-slate-300">{d.exDate}</td>
+                            <td className="tabular-nums p-1.5 text-end text-slate-100">{fmt(d.amount, 3)}</td>
+                            <td className="tabular-nums p-1.5 text-end text-slate-400">{d.payDate ?? '—'}</td>
                           </tr>
                         ))}
                       </tbody>

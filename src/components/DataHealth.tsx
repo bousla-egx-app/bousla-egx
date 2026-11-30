@@ -92,8 +92,8 @@ export default function DataHealth() {
                   <tr key={s.name} className="border-t border-ink-700/60">
                     <td className="max-w-[240px] truncate p-2 text-slate-200" title={s.name}>{s.name}</td>
                     <td className="p-2 text-slate-400">{s.kind}</td>
-                    <td className="num p-2 text-end text-emerald-300">{s.ok}</td>
-                    <td className="num p-2 text-end text-rose-300">{s.fail}</td>
+                    <td className="tabular-nums p-2 text-end text-emerald-300">{s.ok}</td>
+                    <td className="tabular-nums p-2 text-end text-rose-300">{s.fail}</td>
                     <td className="max-w-[220px] truncate p-2 text-slate-500" title={s.lastError}>{s.lastError || '—'}</td>
                   </tr>
                 ))}
