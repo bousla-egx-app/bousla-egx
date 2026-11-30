@@ -185,7 +185,7 @@ export default function CandleChart({ bars, height = 380 }: { bars: Bar[]; heigh
         )}
 
         {dateTicks.map((i) => (
-          <text key={`d${i}`} x={x(i)} y={height - 6} fill="#7c8aa5" fontSize={10} textAnchor="middle">{dayLabel(data[i].date)}</text>
+          <text key={`d${i}`} x={x(i)} y={height - 6} fill="#7c8aa5" fontSize={10} textAnchor={i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'}>{dayLabel(data[i].date)}</text>
         ))}
 
         {hover != null && hoverBar && (
