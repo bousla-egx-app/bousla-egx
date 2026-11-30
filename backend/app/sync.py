@@ -219,6 +219,10 @@ def run_sync(kind: str = "all") -> dict:
             with session_scope() as s:
                 last = get_meta(s, "lastFundamentalsSync")
             stale = (not last) or (datetime.now(timezone.utc) - datetime.fromisoformat(last)) > timedelta(hours=20)
+            if not stale and get_settings().price_crosscheck:
+                with session_scope() as s2:
+                    rows = [f.data or {} for f in s2.scalars(select(FundamentalsRow))]
+                stale = not any(r.get("extraSource") for r in rows)  # new sources not pulled yet
             if stale:
                 out["fundamentals"] = sync_fundamentals()
         if kind in ("prices", "all"):
