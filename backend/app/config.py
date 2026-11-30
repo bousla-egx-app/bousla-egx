@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     write_rate_limit_per_minute: int = 20
     # Folder with the built React app (npm run build -> dist). When it exists FastAPI serves it, so one URL does everything.
     static_dir: str = ""
+    # Private mode: when set, every /api call except /api/health and /api/auth/check needs this code in the X-Access-Code header.
+    access_code: str = ""
     # Cross-check prices against TradingView and StockAnalysis (set PRICE_CROSSCHECK=false to disable).
     price_crosscheck: bool = True
 

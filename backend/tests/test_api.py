@@ -138,3 +138,43 @@ def test_correlation_matrix(client, fake):
     assert j["matrix"][0][0] == 1.0
     assert j["matrix"][0][1] == j["matrix"][1][0]
     assert client.get("/api/analytics/correlation?tickers=NOPE").json()["tickers"] == []
+
+
+def test_access_gate(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.config import get_settings
+    from app.main import create_app
+    monkeypatch.setenv("ACCESS_CODE", "s3cret")
+    get_settings.cache_clear()
+    try:
+        c = TestClient(create_app())
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/stocks").status_code == 401
+        assert c.get("/api/market/all").status_code == 401
+        assert c.get("/api/auth/check").json() == {"required": True, "ok": False}
+        h = {"X-Access-Code": "s3cret"}
+        assert c.get("/api/auth/check", headers=h).json() == {"required": True, "ok": True}
+        assert c.get("/api/stocks", headers=h).status_code == 200
+        assert c.get("/api/stocks", headers={"X-Access-Code": "nope"}).status_code == 401
+    finally:
+        monkeypatch.delenv("ACCESS_CODE")
+        get_settings.cache_clear()
+
+
+def test_full_market_coverage_lists_and_reports_missing(client):
+    from app.db.models import MarketRow
+    from app.engine.indicators import compute_indicators
+    bars = make_bars()
+    with session_scope() as s:
+        s.add(MarketRow(ticker="ZZZZ", name="شركة اختبار", price=10.0, change_pct=1.0, market_cap=5e9))
+        s.add(MarketRow(ticker="NOPE", name="بلا بيانات", price=5.0, change_pct=0.0))
+        s.add(StockCache(ticker="ZZZZ", bars=bars, price=bars[-1]["close"], prev_close=bars[-2]["close"], change_pct=0.5,
+                         volume=1000, indicators=compute_indicators(bars), source="on-demand", last_bar_date=bars[-1]["date"]))
+    stocks = {x["ticker"]: x for x in client.get("/api/stocks").json()}
+    assert stocks["ZZZZ"]["sector"] == "غير مصنف" and stocks["ZZZZ"]["index"] == "EGX"
+    assert "NOPE" not in stocks
+    cov = client.get("/api/coverage").json()
+    rows = {r["ticker"]: r for r in cov["rows"]}
+    assert rows["ZZZZ"]["present"]["bars"] is True and "القطاع" in rows["ZZZZ"]["missing"] and "القوائم المالية" in rows["ZZZZ"]["missing"]
+    assert rows["NOPE"]["present"]["bars"] is False and "تاريخ الأسعار" in rows["NOPE"]["missing"]
+    assert cov["totals"]["bars"] == 1

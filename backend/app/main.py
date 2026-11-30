@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import logging
 import threading
 import time
@@ -32,7 +33,11 @@ async def lifespan(app: FastAPI):
         sch.start()
         log.info("scheduler started (%s)", st.timezone)
     if st.sync_on_startup:
-        threading.Thread(target=sync.run_sync, args=("all",), daemon=True).start()
+        def _boot():
+            sync.run_sync("all")
+            from .coverage import sync_coverage
+            sync_coverage()
+        threading.Thread(target=_boot, daemon=True).start()
     yield
     if sch:
         sch.shutdown(wait=False)
@@ -62,11 +67,31 @@ class WriteRateLimit(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+OPEN_PATHS = {"/api/health", "/api/auth/check"}
+
+
+class AccessGate(BaseHTTPMiddleware):
+    """Single-user private mode. No code configured means the gate is off (trial mode)."""
+
+    def __init__(self, app, code: str):
+        super().__init__(app)
+        self.code = code
+
+    async def dispatch(self, request, call_next):
+        path = request.url.path
+        if self.code and path.startswith("/api/") and path not in OPEN_PATHS and request.method != "OPTIONS":
+            given = request.headers.get("x-access-code", "")
+            if not hmac.compare_digest(given.encode(), self.code.encode()):
+                return JSONResponse(status_code=401, content={"detail": "access code required"})
+        return await call_next(request)
+
+
 def create_app() -> FastAPI:
     st = get_settings()
     app = FastAPI(title="Bousla EGX Pro backend", version="2.0.0", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=st.origins, allow_methods=["*"], allow_headers=["*"])
     app.add_middleware(WriteRateLimit, per_minute=st.write_rate_limit_per_minute)
+    app.add_middleware(AccessGate, code=st.access_code)
     app.include_router(router)
     static = Path(st.static_dir) if st.static_dir else None
     if static and (static / "index.html").exists():

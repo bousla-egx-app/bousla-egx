@@ -37,7 +37,7 @@ export function sectorRotation(stocks: Stock[]): { rows: SectorRow[]; market: { 
   const pick = (xs: Stock[], k: 'r1w' | 'r1m' | 'r3m') => avg(xs.map((s) => s[k]).filter((v): v is number => v != null));
   const market = { r1w: pick(stocks, 'r1w'), r1m: pick(stocks, 'r1m'), r3m: pick(stocks, 'r3m') };
   const by = new Map<string, Stock[]>();
-  for (const s of stocks) by.set(s.sector, [...(by.get(s.sector) ?? []), s]);
+  for (const s of stocks) if (s.sector !== 'غير مصنف') by.set(s.sector, [...(by.get(s.sector) ?? []), s]);
   const rows: SectorRow[] = [...by.entries()].map(([sector, xs]) => {
     const r1w = pick(xs, 'r1w'), r1m = pick(xs, 'r1m'), r3m = pick(xs, 'r3m');
     const rs = r3m != null && market.r3m != null ? r3m - market.r3m : null;

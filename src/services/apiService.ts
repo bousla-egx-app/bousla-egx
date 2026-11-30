@@ -21,6 +21,8 @@ export interface MarketRowDto {
   deep: boolean; index: string | null; sector: string | null; nameAr: string | null; verified: boolean | null; asOf: string;
 }
 export interface CorrelationPayload { tickers: string[]; names: string[]; matrix: (number | null)[][]; days: number; from: string | null; to: string | null }
+export interface CoverageRow { ticker: string; name: string; tracked: boolean; barCount: number; asOf: string | null; present: Record<string, boolean>; missing: string[] }
+export interface Coverage { count: number; fields: { key: string; label: string }[]; totals: Record<string, number>; rows: CoverageRow[]; lastCoverageSync: string | null }
 export interface MarketAll { count: number; rows: MarketRowDto[] }
 export interface SourceCheck { name: string; price: number; date: string; ok?: boolean }
 export interface DataHealth {
@@ -31,11 +33,16 @@ export interface DataHealth {
   sources: { name: string; kind: string; ok: number; fail: number; lastOkAt: string | null; lastError: string }[];
 }
 
+export const ACCESS_KEY = 'bousla-access-code';
+export const getAccessCode = () => { try { return localStorage.getItem(ACCESS_KEY) ?? ''; } catch { return ''; } };
+export const setAccessCode = (v: string) => { try { if (v) localStorage.setItem(ACCESS_KEY, v); else localStorage.removeItem(ACCESS_KEY); } catch { /* private mode */ } };
+
 async function call<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), init?.timeoutMs ?? 6000);
   try {
-    const res = await fetch(`${API_BASE}${path}`, { ...init, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+    const res = await fetch(`${API_BASE}${path}`, { ...init, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(getAccessCode() ? { 'X-Access-Code': getAccessCode() } : {}), ...(init?.headers ?? {}) } });
+    if (res.status === 401) window.dispatchEvent(new Event('bousla-locked'));
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       const err = new Error(`HTTP ${res.status}`) as Error & { status?: number; body?: unknown };
@@ -60,7 +67,9 @@ export const api = {
   compare: (tickers: string[], days = 252) =>
     call<ComparePayload>(`/api/compare?tickers=${encodeURIComponent(tickers.join(','))}&days=${days}`, { timeoutMs: 20000 }),
   marketAll: (search = '', sort = 'market_cap') => call<MarketAll>(`/api/market/all?search=${encodeURIComponent(search)}&sort=${sort}`, { timeoutMs: 20000 }),
+  authCheck: () => call<{ required: boolean; ok: boolean }>('/api/auth/check', { timeoutMs: 70000 }),
   correlation: (days = 126) => call<CorrelationPayload>(`/api/analytics/correlation?days=${days}`, { timeoutMs: 20000 }),
+  coverage: () => call<Coverage>('/api/coverage', { timeoutMs: 30000 }),
   dataHealth: () => call<DataHealth>('/api/data/health', { timeoutMs: 20000 }),
   syncNow: () => call<Record<string, unknown>>('/api/sync/now', { method: 'POST', timeoutMs: 90000 }),
   analyze: (b: { ticker: string; title: string; rawText: string; source: string }) =>

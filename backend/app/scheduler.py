@@ -32,4 +32,7 @@ def build_scheduler(st: Settings) -> BackgroundScheduler:
     sch.add_job(sync.sync_fundamentals, CronTrigger(day_of_week=DAYS, hour=15, minute=20, timezone=st.timezone), id="fundamentals", **kw)
     sch.add_job(sync.run_sync, CronTrigger(day_of_week=DAYS, hour=15, minute=15, timezone=st.timezone), args=["prices"], id="post-close", **kw)
     sch.add_job(sync.run_sync, IntervalTrigger(minutes=30, timezone=st.timezone), args=["news"], id="news-macro", **kw)
+    from .coverage import sync_coverage
+    sch.add_job(sync_coverage, CronTrigger(day_of_week=DAYS, hour=15, minute=40, timezone=st.timezone), id="coverage-close", **kw)
+    sch.add_job(sync_coverage, IntervalTrigger(hours=6, timezone=st.timezone), id="coverage-6h", **kw)
     return sch

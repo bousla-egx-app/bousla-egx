@@ -4,9 +4,12 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .db.models import FundamentalsRow, MacroNewsRow, MacroQuoteRow, MarketIndexRow, NewsRow, StockCache
+from .db.models import FundamentalsRow, MarketRow, MacroNewsRow, MacroQuoteRow, MarketIndexRow, NewsRow, StockCache
 from .engine.technicals import summarize
 from .universe import BY_TICKER, UNIVERSE
+
+
+UNCLASSIFIED = "غير مصنف"
 
 
 def news_dict(n: NewsRow) -> dict:
@@ -110,6 +113,20 @@ def list_stocks(db: Session, index: str | None = None, sector: str | None = None
         d = stock_dict(u, c, funds.get(u["ticker"]))
         d["news"] = news.get(u["ticker"], [])[:10]
         out.append(d)
+    # Listed stocks outside the hand-classified universe: full data once the coverage sync has built it.
+    if not index or index.upper() == "EGX":
+        names = {m.ticker: m.name for m in db.scalars(select(MarketRow))}
+        for t, c in cache.items():
+            if t in BY_TICKER or not c.bars or len(c.bars) < 20 or t not in names:
+                continue
+            u = {"ticker": t, "nameAr": names[t], "index": "EGX", "sector": UNCLASSIFIED}
+            if sector and sector != UNCLASSIFIED:
+                continue
+            if q and q not in t.lower() and q not in names[t].lower():
+                continue
+            d = stock_dict(u, c, funds.get(t))
+            d["news"] = []
+            out.append(d)
     return out
 
 

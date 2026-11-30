@@ -4,7 +4,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -22,6 +22,17 @@ router = APIRouter(prefix="/api")
 
 CHAT_SYSTEM = ("أنت محلل أسواق مساعد داخل تطبيق بوصلة السوق Pro للبورصة المصرية. أجب بالعربية المصرية المبسطة، "
                "واعتمد فقط على بيانات اللقطة المرفقة، ولا تقدّم نصيحة مالية مرخصة. اذكر الأرقام والأسباب باختصار.")
+
+
+@router.get("/auth/check")
+def auth_check(request: Request):
+    """Tells the app whether private mode is on and whether the code it holds is right. Never reveals the code."""
+    import hmac
+    code = get_settings().access_code
+    if not code:
+        return {"required": False, "ok": True}
+    given = request.headers.get("x-access-code", "")
+    return {"required": True, "ok": hmac.compare_digest(given.encode(), code.encode())}
 
 
 @router.get("/health")
@@ -73,6 +84,13 @@ def analytics_correlation(tickers: str = "", days: int = 126, db: Session = Depe
     """Return correlation of daily returns. Without tickers, every tracked stock that has stored prices."""
     wanted = [t.strip().upper() for t in tickers.split(",") if t.strip()] or [u["ticker"] for u in UNIVERSE]
     return stocks_svc.correlation(db, wanted[:40], max(30, min(days, 400)))
+
+
+@router.get("/coverage")
+def coverage(db: Session = Depends(get_db)):
+    """For every listed stock: which fields have real data and which are unavailable."""
+    from ..coverage import coverage_matrix
+    return coverage_matrix(db)
 
 
 @router.get("/market/all")
@@ -145,47 +163,12 @@ def stock_detail(ticker: str, db: Session = Depends(get_db)):
         stale = c is None or not c.bars or (c.fetched_at and (datetime.now(timezone.utc) - c.fetched_at.replace(tzinfo=timezone.utc)).total_seconds() > 600)
         if stale:
             try:
-                from ..engine.indicators import compute_indicators
-                from ..providers.yahoo_client import YahooClient
-                from ..providers.stockanalysis import StockAnalysis
-                sa = StockAnalysis()
-                try:
-                    bars = YahooClient().chart(f"{t}.CA", range_="1y", interval="1d")["bars"]
-                except Exception:  # noqa: BLE001  Yahoo does not list every EGX symbol
-                    bars = []
-                q = sa.quote(t) or {}
-                if (not bars) or (q.get("price") and abs(bars[-1]["close"] / q["price"] - 1) * 100 > 5):
-                    bars = sa.history_json(t) or bars
-                if bars and q.get("price") and bars[-1].get("date") != q.get("date"):
-                    bars = bars + [{"date": q.get("date"), "open": q["price"], "high": q["price"], "low": q["price"],
-                                    "close": q["price"], "volume": 0}]
-                if len(bars) < 20:
-                    raise HTTPException(404, "no usable history for this ticker")
-                with session_scope_db() as s2:
-                    row = s2.get(StockCache, t) or StockCache(ticker=t)
-                    row.bars = bars[-260:]
-                    row.price = q.get("price") or bars[-1]["close"]
-                    row.prev_close = (q["price"] - q["change"]) if q.get("change") is not None else bars[-2]["close"]
-                    row.change_pct = q.get("changePct") or 0.0
-                    row.volume = bars[-1].get("volume") or 0.0
-                    row.indicators = compute_indicators(row.bars)
-                    row.source, row.last_bar_date, row.fetched_at, row.last_error = "on-demand", bars[-1]["date"], datetime.now(timezone.utc), ""
-                    s2.merge(row)
-                try:
-                    from ..providers.fundamentals_provider import sa_overlay
-                    merged = sa_overlay(sa, t, ((db.get(FundamentalsRow, t) or FundamentalsRow(ticker=t)).data or {}))
-                    if merged:
-                        with session_scope_db() as s3:
-                            fr = s3.get(FundamentalsRow, t) or FundamentalsRow(ticker=t)
-                            fr.data = merged
-                            fr.fetched_at = datetime.now(timezone.utc)
-                            s3.merge(fr)
-                except Exception:  # noqa: BLE001  fundamentals are optional for on-demand tickers
-                    pass
+                from ..coverage import NoHistory, build_on_demand
+                build_on_demand(t)
                 db.expire_all()
                 c = db.get(StockCache, t)
-            except HTTPException:
-                raise
+            except NoHistory as e:
+                raise HTTPException(404, str(e)) from e
             except Exception as e:  # noqa: BLE001
                 raise HTTPException(503, f"could not load this ticker now: {e}") from e
     if c is None or not c.bars:

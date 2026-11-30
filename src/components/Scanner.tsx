@@ -4,7 +4,7 @@ import { useApp } from '../store';
 import { Badge, Card, ScoreBar, SignalBadge } from './ui';
 import { fmt, fmtPct, signClass } from '../utils/format';
 import { downloadTemplate, exportRows, parseQuoteFile } from '../utils/importer';
-import { SECTORS } from '../data/sectors';
+import { SECTORS, UNCLASSIFIED } from '../data/sectors';
 import type { Stock } from '../types';
 import { EMPTY_ADV, passAdv, type Adv } from '../engine/screen';
 
@@ -194,13 +194,13 @@ export default function Scanner() {
           <div>
             <span className="label">المؤشر</span>
             <select className="input" value={index} onChange={(e) => setIndex(e.target.value)}>
-              {['الكل', 'EGX30', 'EGX70', 'EGX100'].map((x) => <option key={x} value={x}>{x === 'الكل' ? x : x.replace('EGX', 'EGX ')}</option>)}
+              {['الكل', 'EGX30', 'EGX70', 'EGX100', 'EGX'].map((x) => <option key={x} value={x}>{x === 'الكل' ? x : x === 'EGX' ? 'باقي السوق' : x.replace('EGX', 'EGX ')}</option>)}
             </select>
           </div>
           <div>
             <span className="label">القطاع</span>
             <select className="input" value={sector} onChange={(e) => setSector(e.target.value)}>
-              {['الكل', ...SECTORS].map((x) => <option key={x}>{x}</option>)}
+              {['الكل', ...SECTORS, UNCLASSIFIED].map((x) => <option key={x}>{x}</option>)}
             </select>
           </div>
           <div>

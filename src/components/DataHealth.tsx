@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, WifiOff } from 'lucide-react';
-import { api, type DataHealth as Health } from '../services/apiService';
+import { api, type Coverage, type DataHealth as Health } from '../services/apiService';
 import { useApp } from '../store';
 import { Badge, Card, Disclaimer } from './ui';
 import { fmt } from '../utils/format';
+import { exportRows } from '../utils/importer';
 
 const fmtTime = (iso: string | null) => {
   if (!iso) return '—';
@@ -127,7 +128,48 @@ export default function DataHealth() {
           </div>
         </Card>
       )}
+      <CoverageCard />
       <Disclaimer />
     </div>
+  );
+}
+
+function CoverageCard() {
+  const [cov, setCov] = useState<Coverage | null>(null);
+  const [err, setErr] = useState(false);
+  const [q, setQ] = useState('');
+  const [onlyGaps, setOnlyGaps] = useState(false);
+  useEffect(() => { api.coverage().then(setCov).catch(() => setErr(true)); }, []);
+  if (err) return <Card title="تغطية كل الأسهم"><p className="text-sm text-slate-400">تعذر تحميل التغطية.</p></Card>;
+  if (!cov) return <Card title="تغطية كل الأسهم"><p className="text-sm text-slate-400">جاري التحميل...</p></Card>;
+  const nq = q.trim().toLowerCase();
+  const rows = cov.rows.filter((r) => (!nq || r.ticker.toLowerCase().includes(nq) || r.name.includes(q.trim())) && (!onlyGaps || r.missing.length));
+  const toCsv = () => exportRows(cov.rows.map((r) => ({ 'الرمز': r.ticker, 'الاسم': r.name, 'عدد الشموع': r.barCount, 'آخر تاريخ': r.asOf ?? '', ...Object.fromEntries(cov.fields.map((f) => [f.label, r.present[f.key] ? 'متوفر' : 'غير متوفر'])) })), 'egx_coverage', 'csv');
+  return (
+    <Card title="تغطية كل الأسهم المدرجة" right={<button className="btn !py-1 text-xs" onClick={toCsv}>CSV</button>}>
+      <p className="mb-2 text-xs text-slate-400">{cov.count} سهم مدرج. كل حقل غير متوفر يعني أن لا مصدر مجاني موثوق له، ولا نقدّر أي رقم.{cov.lastCoverageSync ? ` آخر تحديث للتغطية: ${new Date(cov.lastCoverageSync).toLocaleString('ar-EG')}` : ' التغطية الكاملة قيد البناء بعد التشغيل، وتزداد خلال دقائق.'}</p>
+      <div className="mb-3 grid grid-cols-3 gap-2 md:grid-cols-5">
+        {cov.fields.map((f) => <div key={f.key} className="rounded-lg border border-ink-600/60 bg-ink-900/60 p-2 text-center"><div className="text-[11px] text-slate-400">{f.label}</div><div className="num text-sm font-bold">{cov.totals[f.key]} / {cov.count}</div></div>)}
+      </div>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <input className="input !w-48 !py-1 text-xs" placeholder="رمز أو اسم" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="flex items-center gap-1 text-xs text-slate-300"><input type="checkbox" checked={onlyGaps} onChange={(e) => setOnlyGaps(e.target.checked)} /> أسهم ينقصها بيانات فقط</label>
+        <span className="text-xs text-slate-500"><span className="num">{rows.length}</span> سهم</span>
+      </div>
+      <div className="max-h-96 overflow-auto rounded-lg border border-ink-700/60">
+        <table className="w-full min-w-[560px] text-xs">
+          <thead className="sticky top-0 bg-ink-900"><tr className="text-slate-400"><th className="p-1.5 text-start">السهم</th><th>شموع</th><th className="text-start">غير متوفر</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.ticker} className="border-t border-ink-700/60">
+                <td className="p-1.5"><b className="num text-sky-300">{r.ticker}</b> <span className="text-slate-400">{r.name}</span></td>
+                <td className="text-center"><span className="num">{r.barCount || '—'}</span></td>
+                <td className="text-slate-300">{r.missing.length ? r.missing.join('، ') : <span className="text-emerald-400">كل الحقول متوفرة</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
