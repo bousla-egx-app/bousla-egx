@@ -15,6 +15,7 @@ import CommandPalette from './components/CommandPalette';
 import Compare from './components/Compare';
 import AllMarket from './components/AllMarket';
 import DataHealth from './components/DataHealth';
+import Calendar from './components/Calendar';
 import { Disclaimer, Modal, TickerChip } from './components/ui';
 import { fmt, fmtPct, signClass } from './utils/format';
 
@@ -28,6 +29,7 @@ const TABS = [
   { id: 'risk', label: 'حاسبة المخاطر', icon: ShieldCheck },
   { id: 'portfolio', label: 'المحفظة واليوميات', icon: BookOpenCheck },
   { id: 'scenario', label: 'محاكي السيناريوهات', icon: SlidersHorizontal },
+  { id: 'calendar', label: 'تقويم الأحداث', icon: Compass },
   { id: 'data', label: 'حالة البيانات', icon: ShieldCheck },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -75,6 +77,30 @@ export default function App() {
   const [openNew, setOpenNew] = useState(false);
   const [palette, setPalette] = useState(false);
   const [more, setMore] = useState(false);
+  const [installEv, setInstallEv] = useState<any>(null);
+  const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('bousla.install.hidden') === '1');
+  useEffect(() => {
+    const h = (e: Event) => { e.preventDefault(); setInstallEv(e); };
+    window.addEventListener('beforeinstallprompt', h);
+    return () => window.removeEventListener('beforeinstallprompt', h);
+  }, []);
+  // deep links: #/stock/COMI and #/tab/market
+  useEffect(() => {
+    const apply = () => {
+      const m = window.location.hash.match(/^#\/(stock|tab)\/([\w.-]+)/);
+      if (!m) return;
+      if (m[1] === 'stock') app.openStock(m[2].toUpperCase());
+      else if (TABS.some((t) => t.id === m[2])) setTab(m[2] as Tab);
+    };
+    apply();
+    window.addEventListener('hashchange', apply);
+    return () => window.removeEventListener('hashchange', apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const h = app.drawerTicker ? `#/stock/${app.drawerTicker}` : `#/tab/${tab}`;
+    if (window.location.hash !== h) window.history.replaceState(null, '', h);
+  }, [app.drawerTicker, tab]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,6 +195,7 @@ export default function App() {
         {tab === 'risk' && <RiskCalc onSend={() => { setOpenNew(true); setTab('portfolio'); }} />}
         {tab === 'portfolio' && <Portfolio openNew={openNew} clearOpenNew={() => setOpenNew(false)} />}
         {tab === 'scenario' && <ScenarioSim />}
+        {tab === 'calendar' && <Calendar />}
         {tab === 'data' && <DataHealth />}
         <div className="mt-8"><Disclaimer /></div>
       </main>
@@ -176,6 +203,15 @@ export default function App() {
       <StockPanel onTrade={() => { setOpenNew(true); setTab('portfolio'); }} />
       <ChatDrawer open={chat} onClose={() => setChat(false)} onSettings={() => setSettings(true)} />
       <SettingsModal open={settings} onClose={() => setSettings(false)} />
+      {installEv && !installHidden && (
+        <div className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-md items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-ink-900/95 p-3 text-sm shadow-xl">
+          <span>ثبّت «بوصلة» على شاشتك كتطبيق</span>
+          <span className="flex gap-2">
+            <button className="rounded-lg bg-emerald-600 px-3 py-1 font-semibold" onClick={async () => { installEv.prompt(); await installEv.userChoice; setInstallEv(null); }}>تثبيت</button>
+            <button className="rounded-lg px-2 py-1 text-slate-400" onClick={() => { localStorage.setItem('bousla.install.hidden', '1'); setInstallHidden(true); }}>لاحقًا</button>
+          </span>
+        </div>
+      )}
       <CommandPalette open={palette} onClose={() => setPalette(false)} tabs={TABS.map((t) => ({ id: t.id, label: t.label }))} onTab={(id) => setTab(id as Tab)} />
       <Modal open={confirmReset} onClose={() => setConfirmReset(false)} title="مسح بياناتي المحفوظة">
         <p className="mb-4 text-sm text-slate-300">سيتم مسح كل تعديلاتك (الأخبار المضافة، المحفظة، اليوميات، قائمتي والتنبيهات) وتبدأ المحفظة فارغة. بيانات السوق تعود من الخادم تلقائيا. إعدادات مفتاح الـ API تبقى كما هي.</p>

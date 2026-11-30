@@ -1,1 +1,43 @@
-{"name":"بوصلة السوق Pro","short_name":"بوصلة","start_url":"./","display":"standalone","dir":"rtl","lang":"ar","background_color":"#0b1220","theme_color":"#0b1220","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{
+ "name": "بوصلة السوق Pro",
+ "short_name": "بوصلة",
+ "start_url": "./",
+ "display": "standalone",
+ "dir": "rtl",
+ "lang": "ar",
+ "background_color": "#0b1220",
+ "theme_color": "#0b1220",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ],
+ "id": "./",
+ "scope": "./",
+ "orientation": "portrait",
+ "categories": [
+  "finance"
+ ],
+ "description": "تحليل البورصة المصرية: أسعار متأخرة ومؤشرات وقوائم مالية (بيانات غير رسمية)"
+}
