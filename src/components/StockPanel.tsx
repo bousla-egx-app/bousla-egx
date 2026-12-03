@@ -6,6 +6,7 @@ import { Badge, Card, Field, Modal, NumInput, ScoreBar, SignalBadge } from './ui
 import CandleChart from './Chart';
 import FibCard from './FibCard';
 import TradeCard from './TradeCard';
+import PlanPanel, { usePlan } from './PlanPanel';
 import { TechnicalGauge, TechnicalTables } from './Technicals';
 import { MultiLine } from './Compare';
 import { fmt, fmtInt, fmtPct, signClass } from '../utils/format';
@@ -57,6 +58,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
     return () => { alive = false; };
   }, [drawerTicker]);
 
+  const planApi = usePlan(s, detail?.bars);
   const items = s ? (detail?.news ?? newsByTicker.get(s.ticker) ?? []) : [];
   const sc = s ? scores.get(s.ticker) : undefined;
   const watched = s ? isWatched(s.ticker) : false;
@@ -157,9 +159,10 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
           <div className="grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
             <div className="space-y-3 lg:col-span-2">
               <Card title="الشارت" className="overflow-hidden" right={<span className="text-[11px] text-slate-500">شموع يابانية + حجم التداول · بيانات يومية</span>}>
-                <CandleChart bars={detail?.bars ?? []} height={400} />
+                <CandleChart bars={detail?.bars ?? []} height={400} plan={planApi.plan} />
                 {!detail?.bars?.length && <p className="mt-2 text-xs text-slate-500">{backend.online ? 'جاري تحميل تاريخ الأسعار...' : 'تاريخ الشارت يحتاج اتصالا بالخادم.'}</p>}
               </Card>
+              <PlanPanel s={s} api={planApi} />
               <TradeCard s={s} bars={detail?.bars} />
               <Card title="ليه؟ (ماذا / متى / الخروج)">
                 <dl className="mb-2 space-y-1 text-sm">

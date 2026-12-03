@@ -4,6 +4,7 @@ import { fmt, fmtInt, fmtPct } from '../utils/format';
 import { computeFib } from '../engine/fibonacci';
 import { adxSeries, ichimoku, stochSeries, heikinAshi, macdSeries, resample, rsiSeries, supportResistance, type Tf } from '../engine/ta';
 import { detectPatterns } from '../engine/patterns';
+import type { Plan } from '../engine/plan';
 
 type Range = '1M' | '3M' | '6M' | '1Y';
 const RANGE_DAYS: Record<Range, number> = { '1M': 22, '3M': 66, '6M': 132, '1Y': 252 };
@@ -41,7 +42,7 @@ const dayLabel = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 };
 
-export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar[]; height?: number }) {
+export default function CandleChart({ bars: rawBars, height = 380, plan = null }: { bars: Bar[]; height?: number; plan?: Plan | null }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(320);
   const [range, setRange] = useState<Range>('6M');
@@ -49,6 +50,7 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
   const [bb, setBb] = useState(false);
   const [fibOn, setFibOn] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
+  const [planOn, setPlanOn] = useState(true);
   const [tf, setTf] = useState<Tf>('D');
   const [ha, setHa] = useState(false);
   const [sr, setSr] = useState(false);
@@ -100,6 +102,8 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
     const sh = (arr: (number | null)[]) => data.map((_, i) => arr[offset + i - 26] ?? null);
     return { tenkan: c.tenkan.slice(offset), kijun: c.kijun.slice(offset), a: sh(c.spanA), b: sh(c.spanB) };
   }, [ich, bars, data, offset]);
+  const showPlan = !!plan && planOn && tf === 'D' && !ha;
+  const planMa = useMemo(() => ({ ma9: smaSeries(closesAll, 9).slice(offset), ma21: smaSeries(closesAll, 21).slice(offset), ma50: smaSeries(closesAll, 50).slice(offset) }), [closesAll, offset]);
   const fib = useMemo(() => (fibOn ? computeFib(data, data.length) : null), [fibOn, data]);
   const padL = 6, padR = 62, padT = 10;
   const priceH = Math.max(120, height * 0.76);
@@ -117,6 +121,7 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
   if (ma.ma200) addSeries(series.ma200);
   if (ichi) { addSeries(ichi.tenkan); addSeries(ichi.kijun); addSeries(ichi.a); addSeries(ichi.b); }
   if (bb) { addSeries(series.bbUpper); addSeries(series.bbLower); }
+  if (showPlan && plan) plan.levels.forEach((l) => vals.push(l.price));
   const lo = vals.length ? Math.min(...vals) : 0;
   const hi = vals.length ? Math.max(...vals) : 1;
   const span = hi - lo || 1;
@@ -168,6 +173,7 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
             className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition ${ma[k] ? 'border-transparent text-ink-950' : 'border-ink-600 text-slate-400'}`}
             style={ma[k] ? { background: color } : undefined}>{label}</button>
         ))}
+        {plan && <button onClick={() => setPlanOn(!planOn)} className={`rounded-md border px-2 py-1 text-[11px] font-bold ${planOn ? 'border-sky-400/60 bg-sky-500/25 text-sky-100' : 'border-ink-600 text-slate-400'}`}>خطة الصفقة</button>}
         <button onClick={() => setFibOn(!fibOn)} className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${fibOn ? 'border-amber-400/60 bg-amber-500/20 text-amber-200' : 'border-ink-600 text-slate-400'}`}>فيبوناتشي</button>
         <div className="flex overflow-hidden rounded-lg border border-ink-600">
           {([['D', 'يومي'], ['W', 'أسبوعي'], ['M', 'شهري']] as const).map(([k, l]) => (
@@ -243,6 +249,36 @@ export default function CandleChart({ bars: rawBars, height = 380 }: { bars: Bar
             </g>
           );
         })}
+        {showPlan && plan && (() => {
+          const col: Record<string, string> = { entry: '#38bdf8', stop: '#f43f5e', t1: '#34d399', t2: '#10b981', t3: '#059669' };
+          const items: { y: number; color: string; text: string; dash?: string }[] = plan.levels.map((l) => ({
+            y: y(l.price), color: col[l.key], dash: l.key === 'entry' ? undefined : '7 4',
+            text: `${{ entry: 'ENTRY', stop: 'STOP', t1: 'TP1', t2: 'TP2', t3: 'TP3' }[l.key]} ${fmt(l.price, 2)} | ${l.key === 'entry' ? 'now' : `${l.pct >= 0 ? '+' : ''}${l.pct.toFixed(1)}%`}${l.rr != null ? ` | R:R ${l.rr.toFixed(1)}` : ''}`,
+          }));
+          const extra: { price: number | null; color: string; text: string }[] = [
+            { price: plan.fib618, color: '#fbbf24', text: 'Fib 0.618' },
+            { price: plan.support, color: '#4ade80', text: 'Support' },
+            { price: plan.resistance, color: '#f87171', text: 'Resist' },
+          ];
+          const thin = extra.filter((e) => e.price != null && e.price >= lo && e.price <= hi);
+          // push labels apart so they never overlap
+          const lab = [...items.map((it, i) => ({ i, y: it.y })), ].sort((a, b) => a.y - b.y);
+          const placed = new Map<number, number>();
+          let prev = -99;
+          for (const l of lab) { const yy = Math.max(l.y, prev + 13); placed.set(l.i, yy); prev = yy; }
+          return (<g pointerEvents="none">
+            {thin.map((e) => (<g key={e.text}>
+              <line x1={padL} x2={w - padR} y1={y(e.price as number)} y2={y(e.price as number)} stroke={e.color} strokeWidth={1} strokeDasharray="2 4" opacity={0.8} />
+              <text x={padL + 3} y={y(e.price as number) - 3} fill={e.color} fontSize={9.5} fontWeight={600}>{e.text} {fmt(e.price as number, 2)}</text></g>))}
+            {items.map((it, i) => (<g key={it.text}>
+              <line x1={padL} x2={w - padR} y1={it.y} y2={it.y} stroke={it.color} strokeWidth={1.3} strokeDasharray={it.dash} opacity={0.95} />
+              <rect x={w - padR - 4 - it.text.length * 5.4} y={(placed.get(i) ?? it.y) - 8} width={it.text.length * 5.4 + 4} height={14} rx={3} fill="#0b1220" stroke={it.color} strokeWidth={0.8} opacity={0.94} />
+              <text x={w - padR - 4} y={(placed.get(i) ?? it.y) + 3} textAnchor="end" fill={it.color} fontSize={9.5} fontWeight={700}>{it.text}</text></g>))}
+            <path d={path(planMa.ma9)} fill="none" stroke="#e879f9" strokeWidth={1} opacity={0.9} />
+            <path d={path(planMa.ma21)} fill="none" stroke="#fde047" strokeWidth={1} opacity={0.9} />
+            <path d={path(planMa.ma50)} fill="none" stroke="#fb923c" strokeWidth={1.2} opacity={0.9} />
+          </g>);
+        })()}
         {patterns.map((p) => (
           <g key={`p${p.i}${p.name}`} pointerEvents="none">
             <title>{p.name}: {p.note}</title>
