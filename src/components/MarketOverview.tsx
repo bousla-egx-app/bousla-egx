@@ -3,6 +3,7 @@ import { Activity, ArrowDownRight, ArrowUpRight, Flame, Gauge, Globe2, Newspaper
 import { useApp } from '../store';
 import { Badge, Card } from './ui';
 import MarketIndexChart from './MarketIndexChart';
+import IntradayChart from './IntradayChart';
 import { fmt, fmtPct, signClass } from '../utils/format';
 import type { Mover } from '../types';
 
@@ -72,6 +73,7 @@ export default function MarketOverview() {
 
   return (
     <div className="space-y-3">
+      <IntradayChart />
       <MarketIndexChart />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="card p-3">

@@ -254,6 +254,12 @@ def run_sync(kind: str = "all") -> dict:
             except Exception as e:  # noqa: BLE001
                 log.warning("market list sync failed: %s", e)
                 out["marketList"] = {"error": str(e)[:120]}
+            try:
+                from .sectors import sync_sectors
+                out["sectors"] = sync_sectors()
+            except Exception as e:  # noqa: BLE001
+                log.warning("sector sync failed: %s", e)
+                out["sectors"] = {"error": str(e)[:120]}
         if kind in ("news", "all"):
             out["macro"] = sync_macro()
             out["news"] = sync_news()

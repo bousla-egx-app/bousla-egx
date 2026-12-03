@@ -110,6 +110,10 @@ class StockAnalysis:
             self.last_error = f"{ticker}: {e}"[:200]
             raise
 
+    def company_profile_text(self, ticker: str) -> str:
+        """Flattened text of the company profile page (industry, SIC code)."""
+        return _flatten(self._get(ticker, "/company/"))
+
     # -- quote ------------------------------------------------------------
     def quote(self, ticker: str) -> dict | None:
         """Last price, change and session date from the overview page."""

@@ -17,6 +17,7 @@ import AllMarket from './components/AllMarket';
 import DataHealth from './components/DataHealth';
 import Analysis from './components/Analysis';
 import Calendar from './components/Calendar';
+import Opportunities from './components/Opportunities';
 import WarmupBanner from './components/WarmupBanner';
 import { Disclaimer, Modal, TickerChip } from './components/ui';
 import { fmt, fmtPct, signClass } from './utils/format';
@@ -24,6 +25,7 @@ import { fmt, fmtPct, signClass } from './utils/format';
 const TABS = [
   { id: 'overview', label: 'نظرة السوق', icon: LayoutDashboard },
   { id: 'scanner', label: 'ماسح الأسهم', icon: ScanSearch },
+  { id: 'opps', label: 'الفرص', icon: Compass },
   { id: 'market', label: 'كل السوق', icon: Globe2 },
   { id: 'watchlist', label: 'قائمتي', icon: Bookmark },
   { id: 'analysis', label: 'تحليل السوق', icon: Activity },
@@ -192,6 +194,7 @@ export default function App() {
       <main className="mx-auto max-w-[1500px] p-4">
         {tab === 'overview' && <MarketOverview />}
         {tab === 'scanner' && <Scanner />}
+        {tab === 'opps' && <Opportunities />}
         {tab === 'market' && <AllMarket />}
         {tab === 'watchlist' && <Watchlist />}
         {tab === 'analysis' && <Analysis />}

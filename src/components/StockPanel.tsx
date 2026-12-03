@@ -5,6 +5,7 @@ import { api, type ComparePayload } from '../services/apiService';
 import { Badge, Card, Field, Modal, NumInput, ScoreBar, SignalBadge } from './ui';
 import CandleChart from './Chart';
 import FibCard from './FibCard';
+import TradeCard from './TradeCard';
 import { TechnicalGauge, TechnicalTables } from './Technicals';
 import { MultiLine } from './Compare';
 import { fmt, fmtInt, fmtPct, signClass } from '../utils/format';
@@ -159,6 +160,7 @@ export default function StockPanel({ onTrade }: { onTrade: () => void }) {
                 <CandleChart bars={detail?.bars ?? []} height={400} />
                 {!detail?.bars?.length && <p className="mt-2 text-xs text-slate-500">{backend.online ? 'جاري تحميل تاريخ الأسعار...' : 'تاريخ الشارت يحتاج اتصالا بالخادم.'}</p>}
               </Card>
+              <TradeCard s={s} bars={detail?.bars} />
               <Card title="ليه؟ (ماذا / متى / الخروج)">
                 <dl className="mb-2 space-y-1 text-sm">
                   <div><dt className="inline font-bold text-emerald-300">ماذا: </dt><dd className="inline">{sc ? `الإشارة "${sc.signal}" بدرجة ${fmt(sc.total, 1)}.` : '—'}</dd></div>

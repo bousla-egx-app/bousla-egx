@@ -66,6 +66,49 @@ def market_overview(db: Session = Depends(get_db)):
     return stocks_svc.market_overview(db)
 
 
+_INTRADAY: dict = {"at": 0.0, "data": None}
+
+
+@router.get("/market/intraday")
+def market_intraday():
+    """EGX 30 index intraday bars (5 minutes) from Yahoo's public chart feed. Delayed, and only the index:
+    Yahoo has no intraday bars for individual EGX stocks (checked: stocks return one bar per day)."""
+    import time as _t
+    from ..providers.yahoo_client import YahooClient
+    if _INTRADAY["data"] and _t.time() - _INTRADAY["at"] < 300:
+        return _INTRADAY["data"]
+    try:
+        c = YahooClient()
+        r = c._client.get("https://query1.finance.yahoo.com/v8/finance/chart/%5ECASE30", params={"range": "5d", "interval": "5m"})
+        r.raise_for_status()
+        res = (r.json().get("chart", {}).get("result") or [None])[0]
+        if not res:
+            raise RuntimeError("empty result")
+        q = res["indicators"]["quote"][0]
+        off = int(res["meta"].get("gmtoffset") or 0)
+        bars = []
+        for i, ts in enumerate(res.get("timestamp") or []):
+            if q["close"][i] is None:
+                continue
+            bars.append({"t": ts + off, "open": q["open"][i], "high": q["high"][i], "low": q["low"][i], "close": q["close"][i],
+                         "volume": q["volume"][i] or 0})
+        data = {"symbol": "^CASE30", "interval": "5m", "source": "Yahoo Finance (مؤجل)", "bars": bars,
+                "hasVolume": any(b["volume"] for b in bars),
+                "note": "الشموع اللحظية متاحة للمؤشر فقط. لا يوجد مصدر مجاني لشموع أسهم البورصة المصرية خلال اليوم."}
+        _INTRADAY.update(at=_t.time(), data=data)
+        return data
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"intraday unavailable: {str(e)[:120]}")
+
+
+@router.get("/market/sectors-status")
+def sectors_status():
+    from ..sectors import load_map
+    m = load_map()
+    return {"classified": sum(1 for v in m.values() if v.get("sector")), "fetched": len(m), "handClassified": len(BY_TICKER),
+            "source": "StockAnalysis profile (SIC code) mapped to Arabic sector"}
+
+
 @router.get("/market/series")
 def market_series(days: int = 120, db: Session = Depends(get_db)):
     """Computed equal-weighted market index built from the real daily closes we hold."""
@@ -99,6 +142,8 @@ def market_all(search: str = "", sort: str = "market_cap", limit: int = 400, db:
     rows = list(db.scalars(select(MarketRow)))
     cache = {c.ticker: c for c in db.scalars(select(StockCache))}
     q = search.strip().lower()
+    from ..sectors import load_map
+    smap = load_map()
     out = []
     for r in rows:
         c = cache.get(r.ticker)
@@ -111,7 +156,8 @@ def market_all(search: str = "", sort: str = "market_cap", limit: int = 400, db:
         out.append({"ticker": r.ticker, "name": r.name, "price": price, "changePct": chg,
                     "marketCap": ind.get("marketCapTv") or r.market_cap,
                     "revenue": r.revenue, "deep": deep, "index": BY_TICKER[r.ticker]["index"] if r.ticker in BY_TICKER else None,
-                    "sector": BY_TICKER[r.ticker]["sector"] if r.ticker in BY_TICKER else None,
+                    "sector": BY_TICKER[r.ticker]["sector"] if r.ticker in BY_TICKER else (smap.get(r.ticker) or {}).get("sector"),
+                    "industry": (smap.get(r.ticker) or {}).get("industry"),
                     "nameAr": BY_TICKER[r.ticker]["nameAr"] if r.ticker in BY_TICKER else None,
                     "verified": bool((ind.get("verification") or {}).get("verified")) if deep else None,
                     "asOf": (c.last_bar_date if deep else r.as_of)})

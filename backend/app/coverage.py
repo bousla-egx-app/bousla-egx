@@ -107,7 +107,9 @@ FIELDS = [
 def coverage_matrix(db) -> dict:
     """Per listed ticker: which fields have real data and which do not."""
     from .stocks import stock_dict
+    from .sectors import load_map
 
+    _SMAP = load_map()
     caches = {c.ticker: c for c in db.scalars(select(StockCache))}
     funds = {f.ticker: f.data or {} for f in db.scalars(select(FundamentalsRow))}
     rows = []
@@ -119,7 +121,7 @@ def coverage_matrix(db) -> dict:
         f = funds.get(t, {})
         d = stock_dict(u, c, f) if has_bars else {}
         present = {
-            "price": has_bars or bool(mr.price), "bars": has_bars, "sector": bool(u.get("sector")),
+            "price": has_bars or bool(mr.price), "bars": has_bars, "sector": bool(u.get("sector")) or bool((_SMAP.get(t) or {}).get("sector")),
             "marketCap": bool(d.get("marketCap") or mr.market_cap),
             "pe": d.get("pe") is not None, "pb": d.get("pb") is not None, "eps": d.get("eps") is not None, "roe": d.get("roe") is not None,
             "dividendYield": d.get("dividendYield") is not None, "financials": bool(f.get("financials")), "dividends": bool(f.get("dividends")),

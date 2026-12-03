@@ -14,6 +14,8 @@ export interface BackendStock extends Stock { news?: NewsItem[] }
 export interface MacroPayload { benchmarks: Benchmark[]; events: MacroEvent[] }
 export interface SeriesPoint { date: string; value: number }
 export interface MarketSeries { points: SeriesPoint[]; changePct: number | null; coverage: number; label?: string }
+export interface IntradayBar { t: number; open: number; high: number; low: number; close: number; volume: number }
+export interface Intraday { symbol: string; interval: string; source: string; bars: IntradayBar[]; hasVolume: boolean; note: string }
 export interface CompareSeries { ticker: string; nameAr: string; sector: string; points: SeriesPoint[]; changePct: number }
 export interface ComparePayload { series: CompareSeries[]; market: MarketSeries | null; days: number }
 export interface MarketRowDto {
@@ -63,6 +65,7 @@ export const api = {
   overview: () => call<MarketOverview>('/api/market/overview', { timeoutMs: 15000 }),
   stock: (ticker: string) => call<StockDetail>(`/api/stocks/${encodeURIComponent(ticker)}`, { timeoutMs: 8000 }),
   macro: () => call<MacroPayload>('/api/macro', { timeoutMs: 15000 }),
+  intraday: () => call<Intraday>('/api/market/intraday', { timeoutMs: 20000 }),
   marketSeries: (days = 120) => call<MarketSeries>(`/api/market/series?days=${days}`, { timeoutMs: 15000 }),
   compare: (tickers: string[], days = 252) =>
     call<ComparePayload>(`/api/compare?tickers=${encodeURIComponent(tickers.join(','))}&days=${days}`, { timeoutMs: 20000 }),

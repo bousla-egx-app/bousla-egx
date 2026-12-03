@@ -113,14 +113,17 @@ def list_stocks(db: Session, index: str | None = None, sector: str | None = None
         d = stock_dict(u, c, funds.get(u["ticker"]))
         d["news"] = news.get(u["ticker"], [])[:10]
         out.append(d)
+    from .sectors import load_map
+    sector_map = load_map()
     # Listed stocks outside the hand-classified universe: full data once the coverage sync has built it.
     if not index or index.upper() == "EGX":
         names = {m.ticker: m.name for m in db.scalars(select(MarketRow))}
         for t, c in cache.items():
             if t in BY_TICKER or not c.bars or len(c.bars) < 20 or t not in names:
                 continue
-            u = {"ticker": t, "nameAr": names[t], "index": "EGX", "sector": UNCLASSIFIED}
-            if sector and sector != UNCLASSIFIED:
+            sec = (sector_map.get(t) or {}).get("sector") or UNCLASSIFIED
+            u = {"ticker": t, "nameAr": names[t], "index": "EGX", "sector": sec}
+            if sector and sector != sec:
                 continue
             if q and q not in t.lower() and q not in names[t].lower():
                 continue
