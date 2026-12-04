@@ -23,7 +23,7 @@ export interface Plan {
 }
 export type Overrides = Partial<Record<PlanLevel['key'], number>>;
 export interface FilterCfg { rsiLo: number; rsiHi: number; maOrder: 'bull' | 'bear' }
-export const DEFAULT_FILTER_CFG: FilterCfg = { rsiLo: 40, rsiHi: 70, maOrder: 'bear' };
+export const DEFAULT_FILTER_CFG: FilterCfg = { rsiLo: 40, rsiHi: 70, maOrder: 'bull' };
 
 const lastOf = (a: (number | null)[]) => (a.length ? a[a.length - 1] : null);
 const smaLast = (c: number[], n: number) => (c.length >= n ? c.slice(-n).reduce((a, b) => a + b, 0) / n : null);
